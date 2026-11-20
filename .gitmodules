@@ -85,3 +85,12 @@
 [submodule "contrib/brag"]
 	path = contrib/brag
 	url = https://github.com/latent-spaces/brag
+[submodule "contrib/pohuy"]
+	path = contrib/pohuy
+	url = https://github.com/smixs/pohuy
+[submodule "contrib/hallmark"]
+	path = contrib/hallmark
+	url = https://github.com/nutlope/hallmark
+[submodule "contrib/emil-skills"]
+	path = contrib/emil-skills
+	url = https://github.com/emilkowalski/skills.git

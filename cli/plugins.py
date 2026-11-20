@@ -211,7 +211,7 @@ def _build_seed(ctx) -> SeedResult:
             res.built.append(p.ref)
             continue
 
-        source = p.path if (p.path / ".claude-plugin").is_dir() else p.platform_paths["claude"]
+        source = adapters.claude_plugin(p)
         add = _run(["claude", "plugin", "marketplace", "add", str(source)], buf)
         if add.returncode != 0:
             err = (add.stderr or add.stdout).strip().splitlines()[-1:] or [""]

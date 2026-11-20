@@ -6,14 +6,12 @@ codex_model: gpt-5.6-sol
 codex_reasoning_effort: high
 skills:
   - text-to-cad:cad
-  - text-to-cad:step-parts
-  - text-to-cad:dxf
-  - text-to-cad:gcode
+  - text-to-cad:engineering-drawing
+  - text-to-cad:fea
+  - text-to-cad:render
+  - text-to-cad:print3d
   - text-to-cad:sendcutsend
-  - text-to-cad:bambu-labs
-  - text-to-cad:urdf
-  - text-to-cad:srdf
-  - text-to-cad:sdf
+  - text-to-cad:robot-simulation
   - find-printable-models
   - cad-structural-review
 ---
