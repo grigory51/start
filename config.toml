@@ -86,11 +86,43 @@ enabled = ["gravity-ui"]
 path = "contrib/threejs-game-skills/skills"
 enabled = ["threejs-debug-profiler", "threejs-game-ui-designer"]
 
-# Claude использует те же skills напрямую: плагин Game Studio имеет только Codex manifest.
 [[ai.skills]]
-path = "contrib/openai-plugins/plugins/game-studio/skills"
+path = "contrib/swiftdata-agent-skill"
+enabled = []
+
+[[ai.skills]]
+path = "contrib/diataxis-agent-skill"
 enabled = ["*"]
-platforms = ["claude"]
+
+[[ai.skills]]
+path = "contrib/orca/skills"
+enabled = ["orca-cli"]
+
+[[ai.skills]]
+path = "contrib/skills/skills"
+enabled = ["*"]
+
+[[ai.skills]]
+path = "contrib/anthropic-skills/skills"
+enabled = ["frontend-design"]
+
+[[ai.skills]]
+path = "contrib/taste-skill/skills"
+enabled = ["taste-skill"]
+
+[[ai.skills]]
+path = "contrib/brand-building-skills/skills"
+enabled = ["brand-naming"]
+exclude = ["brand-guidelines"]
+
+[[ai.skills]]
+path = "contrib/skills-for-antigravity/skills"
+enabled = ["game-ui-design"]
+exclude = ["brand-positioning"]
+
+[[ai.skills]]
+path = "contrib/awesome-gamedev-agent-skills/skills/unity"
+enabled = ["unity-csharp-scripting", "unity-input-system", "unity-physics", "unity-animation", "unity-scriptableobjects", "unity-tilemap-2d", "unity-navmesh", "unity-build-pipeline"]
 
 # --- Агенты -------------------------------------------------------------------
 #
@@ -100,6 +132,9 @@ platforms = ["claude"]
 # первое вхождение (как у скилов). У агентов нет TUI-toggle, но enabled-список тоже
 # действует: линкуются только включённые им. (Агенты плагинов идут через [[ai.plugins]].)
 
+[[ai.skills]]
+path = "contrib/emil-skills/skills"
+enabled = ["*"]
 [[ai.agents]]
 path = "ai/agents"
 enabled = ["*"]
@@ -113,8 +148,8 @@ enabled = ["*"]
 #
 #   path     — корень плагина (каталог с .claude-plugin/).
 #   enabled  — bool: включить плагин целиком (плагин атомарен).
+#   exclude_skills — имена папок навыков, исключаемых у всех поддерживаемых агентов.
 #   marketplace / plugin — override имён, если автодетект из манифеста не сработал.
-#   codex_exclude_skills — скилы плагина, которые не надо включать в Codex bundle.
 #   [[ai.plugins.requirements]] — внешние зависимости плагина (бинари): name/check/hint.
 #              `check` — shell-команда проверки (rc 0 = есть), `hint` — как поставить.
 #              Менеджер при up проверяет и при отсутствии печатает hint (сам НЕ ставит).
@@ -130,12 +165,11 @@ enabled = true
 [[ai.plugins]]
 path = "contrib/text-to-cad"
 enabled = true
-codex_exclude_skills = ["bambu-labs"]
+exclude_skills = ["bambu-labs"]
   [[ai.plugins.requirements]]
-  name = "cadgen (text-to-cad)"
-  check = "cadgen doctor contrib/text-to-cad/skills/cad"
-  install = 'uv tool install --python 3.12 "cadgen[snapshot]==$(cat contrib/text-to-cad/VERSION)"'
-  hint = 'uv tool install --python 3.12 "cadgen[snapshot]==$(cat contrib/text-to-cad/VERSION)"'
+  name = "uv (text-to-cad)"
+  check = "command -v uvx"
+  hint = "curl -LsSf https://astral.sh/uv/install.sh | sh"
 
 [[ai.plugins]]
 path = "contrib/ponytail"
@@ -144,7 +178,7 @@ enabled = true
 [[ai.plugins]]
 path = "contrib/ui-ux-pro-max-skill"
 enabled = true
-codex_exclude_skills = ["banner-design", "brand", "design", "slides", "ui-styling"]
+exclude_skills = ["banner-design", "brand", "design", "slides", "ui-styling"]
 
 # ast-index — структурный поиск по коду (символы/вызовы/иерархии) вместо grep.
 # Плагин даёт скил/правила/команды; сам бинарь ast-index ставится отдельно (см.
@@ -166,6 +200,57 @@ enabled = true
 path = "contrib/openai-plugins/plugins/game-studio"
 enabled = true
 platforms = ["codex"]
+
+[[ai.plugins]]
+path = "contrib/apple-bento-grid"
+enabled = false
+
+[[ai.plugins]]
+path = "contrib/openai-plugins/plugins/build-ios-apps"
+enabled = false
+platforms = ["codex"]
+
+[[ai.plugins]]
+path = "contrib/swiftui-agent-skill"
+enabled = false
+
+[[ai.plugins]]
+path = "contrib/swift-concurrency-agent-skill"
+enabled = false
+
+[[ai.plugins]]
+path = "contrib/swift-testing-agent-skill"
+enabled = false
+
+[[ai.plugins]]
+path = "contrib/redaktura-skills"
+enabled = true
+
+[[ai.plugins]]
+path = "contrib/hyperframes"
+enabled = true
+marketplace = "hyperframes"
+plugin = "hyperframes"
+  [[ai.plugins.requirements]]
+  name = "node>=22"
+  check = "command -v node && node -e 'process.exit(+process.versions.node.split(\".\")[0]>=22?0:1)'"
+  hint = "nvm install --lts"
+  [[ai.plugins.requirements]]
+  name = "ffmpeg"
+  check = "command -v ffmpeg"
+  hint = "brew install ffmpeg"
+
+[[ai.plugins]]
+path = "contrib/brag"
+enabled = true
+
+[[ai.plugins]]
+path = "contrib/pohuy"
+enabled = true
+
+[[ai.plugins]]
+path = "contrib/hallmark"
+enabled = true
 
 # --- MCP-серверы (user-scope) -------------------------------------------------
 #
@@ -190,6 +275,13 @@ platforms = ["codex"]
 [ai.mcp.server]
 url = "https://mcp.figma.com/mcp"
 oauth_resource = "https://mcp.figma.com/mcp"
+
+[[ai.mcp]]
+name = "patch"
+enabled = true
+[ai.mcp.server]
+command = "npx"
+args = ["--yes", "@patchgg/cli@1.1.0", "mcp"]
 
 # --- Env (переменные окружения в ~/.claude/settings.json) ---------------------
 #
@@ -253,16 +345,17 @@ use_colors = true
 
 # --- Dotfiles (симлинки в $HOME + опциональный posthook) ----------------------
 #
-# Переносимые dotfiles машины: файл/папка репо → симлинк в $HOME, и/или posthook.
+# Переносимые dotfiles машины: файл/папка репо → target в $HOME, и/или posthook.
 #   source   — путь к файлу/папке относительно корня репо (обязателен).
 #   target   — путь в $HOME (поддержка ~ и абсолютных; недостающие родительские
 #              каталоги создаются). Опционален: без него symlink не ставится
 #              (запись только для posthook).
+#   mode     — symlink (по умолчанию) или sync (зеркало с удалением лишнего внутри target).
 #   posthook — shell-команда после раскладки записи (опциональна). Доверенный shell
 #              из версионного config; выполняется в корне репо, в env доступны
 #              SOURCE (абс. путь source) и TARGET (развёрнутый target или ""). Должна
 #              быть идемпотентной — гоняется на каждом up.
-# Чужой файл на target: backup в <name>.bak при `start up --force`, иначе пропуск с
+# В режиме symlink чужой файл на target: backup в <name>.bak при `start up --force`, иначе пропуск с
 # предупреждением. Наш корректный симлинк — idempotent (пропуск). Прун снятых записей
 # НЕ делается (небезопасно итерировать $HOME) — убрал запись, симлинк снимаешь сам.
 # Файлы хранить в dotfiles/ (без ведущей точки — точка в target).
@@ -274,6 +367,21 @@ events = { claude = ["Stop", "Notification"], codex = ["Stop"] }
 path = "ai/hooks/focus-track.sh"
 events = ["UserPromptSubmit"]
 platforms = ["claude"]
+
+[[files.dotfiles]]
+source = "dotfiles/herdr/layouts/ozhegov.json"
+target = "~/.config/herdr-app/layouts/ozhegov.json"
+mode = "sync"
+
+[[files.dotfiles]]
+source = "dotfiles/herdr/mods/ozhegov-tabs"
+target = "~/.config/herdr-app/mods/ozhegov-tabs"
+mode = "sync"
+
+[[files.dotfiles]]
+source = "dotfiles/herdr/mods/space-files"
+target = "~/.config/herdr-app/mods/space-files"
+mode = "sync"
 
 [[files.dotfiles]]
 source = "dotfiles/vimrc"
@@ -435,86 +543,3 @@ description = "Принтер 172.22.222.30: дождаться завершен
 [commands.tasks.run]
 darwin = 'python3 "$REPO/scripts/power_off_after_print.py"'
 linux = 'python3 "$REPO/scripts/power_off_after_print.py"'
-
-
-
-[[ai.plugins]]
-path = "contrib/apple-bento-grid"
-enabled = false
-
-[[ai.plugins]]
-path = "contrib/openai-plugins/plugins/build-ios-apps"
-enabled = false
-platforms = ["codex"]
-
-[[ai.plugins]]
-path = "contrib/swiftui-agent-skill"
-enabled = false
-
-[[ai.plugins]]
-path = "contrib/swift-concurrency-agent-skill"
-enabled = false
-
-[[ai.plugins]]
-path = "contrib/swift-testing-agent-skill"
-enabled = false
-
-[[ai.skills]]
-path = "contrib/swiftdata-agent-skill"
-enabled = []
-
-[[ai.skills]]
-path = "contrib/diataxis-agent-skill"
-enabled = ["*"]
-
-[[ai.skills]]
-path = "contrib/orca/skills"
-enabled = ["orca-cli"]
-
-[[ai.skills]]
-path = "contrib/skills/skills"
-enabled = ["*"]
-
-[[ai.skills]]
-path = "contrib/anthropic-skills/skills"
-enabled = ["frontend-design"]
-
-[[ai.skills]]
-path = "contrib/taste-skill/skills"
-enabled = ["taste-skill"]
-
-[[ai.skills]]
-path = "contrib/brand-building-skills/skills"
-enabled = ["brand-naming"]
-exclude = ["brand-guidelines"]
-
-[[ai.plugins]]
-path = "contrib/redaktura-skills"
-enabled = true
-
-[[ai.plugins]]
-path = "contrib/hyperframes"
-enabled = true
-marketplace = "hyperframes"
-plugin = "hyperframes"
-  [[ai.plugins.requirements]]
-  name = "node>=22"
-  check = "command -v node && node -e 'process.exit(+process.versions.node.split(\".\")[0]>=22?0:1)'"
-  hint = "nvm install --lts"
-  [[ai.plugins.requirements]]
-  name = "ffmpeg"
-  check = "command -v ffmpeg"
-  hint = "brew install ffmpeg"
-
-[[ai.skills]]
-path = "contrib/skills-for-antigravity/skills"
-enabled = ["game-ui-design"]
-exclude = ["brand-positioning"]
-
-[[ai.skills]]
-path = "contrib/awesome-gamedev-agent-skills/skills/unity"
-enabled = ["unity-csharp-scripting", "unity-input-system", "unity-physics", "unity-animation", "unity-scriptableobjects", "unity-tilemap-2d", "unity-navmesh", "unity-build-pipeline"]
-
-[[ai.plugins]]
-path = "contrib/brag"
-enabled = true

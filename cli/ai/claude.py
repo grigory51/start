@@ -164,6 +164,26 @@ def install_skills(ctx: Ctx) -> None:
         ctx.errors += 1
 
     skills = [s for s in cfg.enabled_skills if adapters.supports(s, "claude")]
+    # Навыки Codex-only плагинов доступны Claude через тот же переключатель плагина.
+    for plugin in config.load_plugins():
+        if not plugin.enabled or not adapters.supports(plugin, "codex"):
+            continue
+        native = plugin.platform_paths.get("codex")
+        if native is None or "claude" in plugin.platform_paths:
+            continue
+        for path in adapters._skill_roots(native, "codex"):
+            if path.name in plugin.exclude_skills:
+                continue
+            existing = next((skill for skill in skills if skill.name == path.name), None)
+            if existing is not None:
+                if existing.path.resolve() != path.resolve():
+                    ctx.say(f"  ! {plugin.source}: конфликт имени навыка '{path.name}' с {existing.source}")
+                    ctx.errors += 1
+                continue
+            skills.append(config.Skill(
+                name=path.name, path=path, source=plugin.source,
+                enabled=True, requirements=plugin.requirements,
+            ))
     wanted = {s.name for s in skills}
 
     # (a) Чистка верхнего уровня: скил выпал из конфига/репо/выключен.

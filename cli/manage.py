@@ -734,6 +734,7 @@ class FilesPane(Container):
         table = self.query_one("#files-table", DataTable)
         table.add_column("Source (repo)", width=28)
         table.add_column("→ $HOME", width=24)
+        table.add_column("Mode")
         table.add_column("posthook")
         self._reload()
 
@@ -746,7 +747,7 @@ class FilesPane(Container):
             target = e.get("target") or "[dim]—[/]"
             ph = e.get("posthook") or ""
             ph_cell = _truncate(ph, 60) if ph else "[dim]—[/]"
-            table.add_row(e["source"], target, ph_cell)
+            table.add_row(e["source"], target, e["mode"] if e["target"] else "—", ph_cell)
             self._row_map.append(e)
         st = self.query_one("#files-status", Static)
         if warnings:
@@ -763,7 +764,7 @@ class FilesPane(Container):
         e = self._row_map[row]
         lines = [f'source = "{e["source"]}"']
         if e.get("target"):
-            lines.append(f'target = "{e["target"]}"')
+            lines.extend([f'target = "{e["target"]}"', f'mode = "{e["mode"]}"'])
         if e.get("posthook"):
             lines.append(f"posthook = '{e['posthook']}'")
         text = "```toml\n[[files.dotfiles]]\n" + "\n".join(lines) + "\n```"

@@ -10,6 +10,78 @@ from cli import config
 
 
 class ConfigTests(unittest.TestCase):
+    def test_repository_source_toggle_preserves_other_settings(self) -> None:
+        text = (Path(__file__).resolve().parents[1] / "config.toml").read_text()
+        expected = tomllib.loads(text)
+        source = "contrib/awesome-gamedev-agent-skills/skills/unity"
+        with tempfile.TemporaryDirectory() as raw:
+            cfg = Path(raw) / "config.toml"
+            cfg.write_text(text)
+            with patch.object(config, "CONFIG", cfg):
+                config.set_source_enabled(source, False)
+                for entry in expected["ai"]["skills"]:
+                    if entry["path"] == source:
+                        entry["enabled"] = []
+                        break
+                else:
+                    self.fail(f"Source {source} missing from repository config")
+                self.assertEqual(tomllib.loads(cfg.read_text()), expected)
+                config.set_source_enabled(source, True)
+                entry["enabled"] = ["*"]
+                self.assertEqual(tomllib.loads(cfg.read_text()), expected)
+
+    def test_source_registration_keeps_config_editable_across_domains(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            cfg = Path(raw) / "config.toml"
+            cfg.write_text(
+                '# catalog\n[[ai.plugins]]\npath = "first"\nenabled = true\n'
+                '[[files.dotfiles]]\nsource = "vimrc"\ntarget = "~/.vimrc"\n'
+                '# tasks\n[[commands.tasks]]\nname = "demo"\n'
+                '[commands.tasks.run]\ndarwin = "echo demo"\n'
+            )
+            original = tomllib.loads(cfg.read_text())
+            with patch.object(config, "CONFIG", cfg):
+                for name in ("second", "third"):
+                    self.assertTrue(config.add_source(name, section="plugins"))
+                self.assertTrue(config.add_source('skills/"quoted"', exclude=["hidden"]))
+                config.set_source_enabled('skills/"quoted"', False)
+                config.set_plugin_enabled("third", False)
+                self.assertFalse(config.add_source("second", section="plugins"))
+            result = tomllib.loads(cfg.read_text())
+            self.assertEqual(result["files"], original["files"])
+            self.assertEqual(result["commands"], original["commands"])
+            self.assertEqual(result["ai"]["skills"], [
+                {"path": 'skills/"quoted"', "enabled": [], "exclude": ["hidden"]},
+            ])
+            self.assertEqual(result["ai"]["plugins"], [
+                {"path": "first", "enabled": True},
+                {"path": "second", "enabled": True},
+                {"path": "third", "enabled": False},
+            ])
+            self.assertIn("# catalog", cfg.read_text())
+            self.assertIn("# tasks", cfg.read_text())
+
+    def test_plugin_exclusions_are_shared(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            manifest_dir = root / "plugin" / ".claude-plugin"
+            manifest_dir.mkdir(parents=True)
+            (manifest_dir / "plugin.json").write_text('{"name":"demo"}')
+            cfg = root / "config.toml"
+            cfg.write_text(
+                '[[ai.plugins]]\npath = "plugin"\nenabled = true\n'
+                'exclude_skills = ["hidden"]\n'
+            )
+            with (
+                patch.object(config, "REPO_DIR", root),
+                patch.object(config, "CONFIG", cfg),
+                patch.object(config, "CONFIG_LOCAL", root / "local.toml"),
+            ):
+                plugins, warnings = config._discover_plugins()
+            self.assertEqual(warnings, [])
+            self.assertEqual(plugins[0].exclude_skills, ("hidden",))
+            self.assertEqual(plugins[0].platforms, ("claude", "codex"))
+
     def test_source_registration_uses_current_enabled_formats(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             cfg = Path(raw) / "config.toml"

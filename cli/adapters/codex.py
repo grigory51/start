@@ -1,89 +1,31 @@
-"""Platform adapters for the shared ``[ai]`` catalog.
-
-Sources remain in their native format.  This module materializes deterministic
-runtime representations for the other platform under XDG data, never inside
-third-party submodules.
-"""
+"""Адаптация навыков, агентов и плагинов для Codex."""
 
 from __future__ import annotations
 
-import ast
 import json
-import os
 import re
 import shutil
 from pathlib import Path
 
 import tomlkit
 
-from . import config
+from .. import config
+from .common import (
+    AdapterError,
+    _agent_metadata,
+    _exclude_plugin_skills,
+    _plugin_manifest,
+    _replace_dir,
+    _skill_roots,
+    _split_frontmatter,
+    _validate_internal_symlinks,
+    _write_agent,
+    _yaml_quote,
+    data_dir,
+)
 
-PLATFORMS = ("claude", "codex")
+
 _NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-
-
-class AdapterError(RuntimeError):
-    """A source cannot be represented on the requested platform."""
-
-
-def data_dir() -> Path:
-    root = os.environ.get("XDG_DATA_HOME")
-    return Path(root) / "start" if root else Path.home() / ".local" / "share" / "start"
-
-
-def platform_available(platform: str) -> bool:
-    return shutil.which(platform) is not None
-
-
-def supports(component, platform: str) -> bool:
-    return platform in getattr(component, "platforms", PLATFORMS)
-
-
-def _split_frontmatter(text: str) -> tuple[dict[str, object], str]:
-    if not text.startswith("---\n"):
-        return {}, text
-    end = text.find("\n---", 4)
-    if end < 0:
-        return {}, text
-    raw = text[4:end]
-    body = text[end + 4:].lstrip("\n")
-    values: dict[str, object] = {}
-    current_list: str | None = None
-    for line in raw.splitlines():
-        item = re.match(r"^\s*-\s+(.+?)\s*$", line)
-        if item and current_list:
-            values.setdefault(current_list, [])
-            assert isinstance(values[current_list], list)
-            values[current_list].append(_scalar(item.group(1)))
-            continue
-        field = re.match(r"^([A-Za-z0-9_-]+):(?:\s*(.*))?$", line)
-        if not field:
-            current_list = None
-            continue
-        key, raw_value = field.group(1), field.group(2) or ""
-        if not raw_value:
-            values[key] = []
-            current_list = key
-        else:
-            values[key] = _scalar(raw_value)
-            current_list = None
-    return values, body
-
-
-def _scalar(value: str) -> object:
-    value = value.strip()
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-        try:
-            return ast.literal_eval(value)
-        except (SyntaxError, ValueError):
-            return value[1:-1]
-    if value.startswith("[") and value.endswith("]"):
-        return [part.strip().strip("\"'") for part in value[1:-1].split(",") if part.strip()]
-    return value
-
-
-def _yaml_quote(value: str) -> str:
-    return json.dumps(value, ensure_ascii=False)
 
 
 def normalized_skill_text(source: Path) -> str:
@@ -103,42 +45,6 @@ def normalized_skill_text(source: Path) -> str:
         "---\n\n"
         f"{body.rstrip()}\n"
     )
-
-
-def _replace_dir(staged: Path, destination: Path) -> None:
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    old = destination.with_name(destination.name + ".old")
-    if old.exists() or old.is_symlink():
-        if old.is_dir() and not old.is_symlink():
-            shutil.rmtree(old)
-        else:
-            old.unlink()
-    if destination.exists() or destination.is_symlink():
-        os.replace(destination, old)
-    os.replace(staged, destination)
-    if old.exists() or old.is_symlink():
-        if old.is_dir() and not old.is_symlink():
-            shutil.rmtree(old)
-        else:
-            old.unlink()
-
-
-def _validate_internal_symlinks(source: Path, allowed_root: Path) -> None:
-    """Не допустить копирования через symlink файлов вне plugin source."""
-    allowed_root = allowed_root.resolve()
-    for path in source.rglob("*"):
-        if not path.is_symlink():
-            continue
-        try:
-            target = path.resolve(strict=True)
-        except (OSError, RuntimeError) as exc:
-            raise AdapterError(f"{path}: symlink не разрешается: {exc}") from exc
-        try:
-            target.relative_to(allowed_root)
-        except ValueError as exc:
-            raise AdapterError(
-                f"{path}: symlink выходит за пределы plugin source: {target}"
-            ) from exc
 
 
 def materialize_skill(
@@ -187,161 +93,6 @@ def codex_skill(skill: config.Skill, *, dry_run: bool = False) -> Path:
     return destination
 
 
-def _agent_metadata(source: Path) -> tuple[dict[str, object], str]:
-    if source.suffix == ".toml":
-        doc = tomlkit.parse(source.read_text())
-        body = str(doc.get("developer_instructions") or "")
-        return dict(doc), body
-    return _split_frontmatter(source.read_text(errors="replace"))
-
-
-def _matching_plugin_refs(
-    providers: dict[str, set[str]], qualifier: str, skill_name: str
-) -> list[str]:
-    """Refs плагинов, подходящих к краткой или полной записи навыка."""
-    return [
-        ref
-        for ref, names in providers.items()
-        if skill_name in names and qualifier in (ref, ref.rpartition("@")[0])
-    ]
-
-
-def agent_skill_warnings(
-    agent: config.Agent,
-    platform: str,
-    skills: list[config.Skill],
-    plugins: list[config.Plugin],
-) -> list[str]:
-    """Проверить навыки из frontmatter агента против каталога платформы.
-
-    Обычные навыки доступны по имени. Навык плагина можно записать как
-    ``plugin:skill``; короткая форма допустима, только если она однозначна.
-    Предупреждения не блокируют установку агента: старый агент остаётся доступен,
-    а ошибка конфигурации видна при следующем ``up``.
-    """
-    try:
-        meta, _ = _agent_metadata(agent.path)
-    except OSError as exc:
-        return [f"агент '{agent.name}': не удалось прочитать skills: {exc}"]
-    declared = meta.get("skills")
-    if not isinstance(declared, list):
-        return []
-
-    codex_skill_flags = config.load_codex_flags("skills") if platform == "codex" else {}
-    codex_plugin_flags = config.load_codex_flags("plugins") if platform == "codex" else {}
-    loose_enabled = {
-        skill.name
-        for skill in skills
-        if skill.enabled and supports(skill, platform)
-        and codex_skill_flags.get(skill.name, True)
-    }
-    loose_disabled = {
-        skill.name
-        for skill in skills
-        if supports(skill, platform)
-        and (not skill.enabled or not codex_skill_flags.get(skill.name, True))
-    }
-    loose_other_platform = {
-        skill.name
-        for skill in skills
-        if not supports(skill, platform)
-    }
-    plugin_enabled: dict[str, set[str]] = {}
-    plugin_disabled: dict[str, set[str]] = {}
-    plugin_other_platform: dict[str, set[str]] = {}
-    warnings: list[str] = []
-    for plugin in plugins:
-        source_root = plugin.platform_paths.get(platform)
-        source_platform = platform
-        if platform == "codex" and source_root is None:
-            source_root = plugin.platform_paths.get("claude")
-            source_platform = "claude"
-        if source_root is None:
-            continue
-        try:
-            names = {
-                skill.name
-                for skill in _skill_roots(source_root, source_platform)
-                if platform != "codex" or skill.name not in plugin.codex_exclude_skills
-            }
-        except (OSError, ValueError) as exc:
-            warnings.append(
-                f"агент '{agent.name}': не удалось прочитать навыки плагина "
-                f"'{plugin.plugin}' для {platform}: {exc}"
-            )
-            continue
-        if not names:
-            continue
-        target = (
-            plugin_enabled
-            if (
-                plugin.enabled
-                and supports(plugin, platform)
-                and codex_plugin_flags.get(plugin.ref, True)
-            )
-            else plugin_other_platform if not supports(plugin, platform)
-            else plugin_disabled
-        )
-        target[plugin.ref] = names
-
-    for raw_name in declared:
-        name = str(raw_name).strip()
-        if not name:
-            continue
-        plugin_name, separator, skill_name = name.partition(":")
-        if separator:
-            enabled_refs = _matching_plugin_refs(
-                plugin_enabled, plugin_name, skill_name
-            )
-            if len(enabled_refs) == 1:
-                continue
-            if len(enabled_refs) > 1:
-                listed = ", ".join(f"{ref}:{skill_name}" for ref in enabled_refs)
-                warnings.append(
-                    f"агент '{agent.name}': навык '{name}' для {platform} "
-                    f"неоднозначен: {listed}"
-                )
-                continue
-            reason = (
-                "выключен"
-                if _matching_plugin_refs(plugin_disabled, plugin_name, skill_name)
-                else "не поддерживает платформу"
-                if _matching_plugin_refs(plugin_other_platform, plugin_name, skill_name)
-                else "не найден"
-            )
-            warnings.append(
-                f"агент '{agent.name}': навык '{name}' для {platform} {reason}"
-            )
-            continue
-
-        providers = set()
-        if name in loose_enabled:
-            providers.add(name)
-        providers.update(
-            f"{plugin}:{name}"
-            for plugin, names in plugin_enabled.items()
-            if name in names
-        )
-        if len(providers) == 1:
-            continue
-        if len(providers) > 1:
-            listed = ", ".join(sorted(providers))
-            warnings.append(
-                f"агент '{agent.name}': навык '{name}' для {platform} неоднозначен: {listed}"
-            )
-            continue
-        if name in loose_disabled or any(name in names for names in plugin_disabled.values()):
-            reason = "выключен"
-        elif name in loose_other_platform or any(
-            name in names for names in plugin_other_platform.values()
-        ):
-            reason = "не поддерживает платформу"
-        else:
-            reason = "не найден"
-        warnings.append(f"агент '{agent.name}': навык '{name}' для {platform} {reason}")
-    return warnings
-
-
 def render_codex_agent(source: Path) -> str:
     meta, body = _agent_metadata(source)
     name = str(meta.get("name") or source.stem).strip()
@@ -373,68 +124,16 @@ def render_codex_agent(source: Path) -> str:
     return tomlkit.dumps(doc)
 
 
-def render_claude_agent(source: Path) -> str:
-    meta, body = _agent_metadata(source)
-    name = str(meta.get("name") or source.stem).strip()
-    description = str(meta.get("description") or "").strip()
-    if not name or not description or not body.strip():
-        raise AdapterError(f"{source}: агенту нужны name, description и инструкции")
-    return (
-        "---\n"
-        f"name: {name}\n"
-        f"description: {_yaml_quote(description)}\n"
-        "model: inherit\n"
-        "---\n\n"
-        f"{body.rstrip()}\n"
-    )
-
-
-def materialize_agent(source: Path, platform: str, name: str | None = None) -> Path:
+def materialize_agent(source: Path, name: str | None = None) -> Path:
     name = name or source.stem
-    suffix = ".toml" if platform == "codex" else ".md"
-    destination = data_dir() / "generated" / platform / "agents" / f"{name}{suffix}"
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    text = render_codex_agent(source) if platform == "codex" else render_claude_agent(source)
-    staged = destination.with_suffix(destination.suffix + ".next")
-    staged.write_text(text)
-    os.replace(staged, destination)
-    return destination
+    destination = data_dir() / "generated" / "codex" / "agents" / f"{name}.toml"
+    return _write_agent(render_codex_agent(source), destination)
 
 
 def codex_agent(agent: config.Agent) -> Path:
     if agent.path.suffix == ".toml":
         return agent.path
-    return materialize_agent(agent.path, "codex", agent.name)
-
-
-def claude_agent(agent: config.Agent) -> Path:
-    if agent.path.suffix == ".md":
-        return agent.path
-    return materialize_agent(agent.path, "claude", agent.name)
-
-
-def _plugin_manifest(plugin_root: Path, platform: str) -> dict:
-    return config._json_object(plugin_root / f".{platform}-plugin" / "plugin.json")
-
-
-def _skill_roots(plugin_root: Path, platform: str) -> list[Path]:
-    manifest = _plugin_manifest(plugin_root, platform)
-    raw = manifest.get("skills")
-    candidates: list[Path] = []
-    if isinstance(raw, str):
-        candidates.append((plugin_root / raw).resolve())
-    elif isinstance(raw, list):
-        candidates.extend((plugin_root / str(item)).resolve() for item in raw)
-    elif (plugin_root / "skills").is_dir():
-        candidates.append(plugin_root / "skills")
-
-    out: list[Path] = []
-    for candidate in candidates:
-        if (candidate / "SKILL.md").is_file():
-            out.append(candidate)
-        elif candidate.is_dir():
-            out.extend(sorted(p for p in candidate.iterdir() if config.is_skill(p)))
-    return out
+    return materialize_agent(agent.path, agent.name)
 
 
 def _copy_optional(source_root: Path, destination: Path, name: str) -> None:
@@ -619,9 +318,8 @@ def _generate_codex_plugin(plugin: config.Plugin, destination: Path | None = Non
     manifest["interface"] = interface
 
     skills = [
-        skill
-        for skill in _skill_roots(source_root, "claude")
-        if skill.name not in plugin.codex_exclude_skills
+        skill for skill in _skill_roots(source_root, "claude")
+        if skill.name not in plugin.exclude_skills
     ]
     commands_dir = source_root / "commands"
     if skills or commands_dir.is_dir():
@@ -634,6 +332,8 @@ def _generate_codex_plugin(plugin: config.Plugin, destination: Path | None = Non
             )
         if commands_dir.is_dir():
             for command in sorted(commands_dir.glob("*.md")):
+                if command.stem in plugin.exclude_skills:
+                    continue
                 _command_skill(command, staged / "skills" / command.stem)
 
     for name in ("scripts", "assets", "references", ".mcp.json", ".app.json"):
@@ -675,8 +375,9 @@ def codex_plugin(
                 raise AdapterError("; ".join(errors))
             return native
         for skill in _skill_roots(source_root, "claude"):
-            if skill.name not in plugin.codex_exclude_skills:
-                normalized_skill_text(skill / "SKILL.md")
+            if skill.name in plugin.exclude_skills:
+                continue
+            normalized_skill_text(skill / "SKILL.md")
         return destination or data_dir() / "generated" / "codex" / "plugins" / plugin.plugin
 
     if not native:
@@ -701,18 +402,15 @@ def codex_plugin(
     shutil.copytree(native, staged)
     manifest_path = staged / ".codex-plugin" / "plugin.json"
     manifest = config._json_object(manifest_path)
+    _exclude_plugin_skills(staged, "codex", manifest, plugin.exclude_skills)
     hooks = _legacy_codex_hooks(native)
     if hooks:
         manifest.pop("hooks")
-        manifest_path.write_text(
-            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
-        )
         _adapt_hooks(hooks, staged)
-    for skill in skills:
-        if skill.name in plugin.codex_exclude_skills:
-            shutil.rmtree(staged / skill.relative_to(native))
+    if hooks or plugin.exclude_skills:
+        manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
     for skill_file in invalid_undeclared:
-        (staged / skill_file.relative_to(native)).unlink()
+        (staged / skill_file.relative_to(native)).unlink(missing_ok=True)
     errors = validate_codex_plugin(staged, plugin.plugin)
     if errors:
         raise AdapterError("; ".join(errors))
@@ -736,3 +434,4 @@ def validate_codex_plugin(
     if "hooks" in manifest and not allow_legacy_hooks:
         errors.append("hooks не должны объявляться в plugin.json")
     return errors
+

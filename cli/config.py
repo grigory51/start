@@ -301,7 +301,7 @@ class Plugin:
     enabled_base: bool = True
     enabled_local: bool | None = None
     platforms: tuple[str, ...] = ("claude", "codex")
-    codex_exclude_skills: tuple[str, ...] = ()
+    exclude_skills: tuple[str, ...] = ()
     # Native representation(s) available in the source tree. Adapters prefer these
     # and only generate the missing platform representation.
     platform_paths: dict[str, Path] = field(default_factory=dict)
@@ -864,10 +864,8 @@ def _discover_plugins(context: ConfigContext | None = None) -> tuple[list[Plugin
             enabled_base=_bool_enabled(entry),
             enabled_local=(_bool_enabled({"enabled": lsec[rel]}) if rel in lsec else None),
             platforms=_platforms(entry, rel, warnings),
-            codex_exclude_skills=tuple(
-                str(name) for name in entry.get("codex_exclude_skills", [])
-            ),
             platform_paths=native,
+            exclude_skills=tuple(str(name) for name in entry.get("exclude_skills", [])),
         )
     return list(seen.values()), warnings
 
@@ -968,11 +966,11 @@ def load_hooks(platform: str, context: ConfigContext | None = None) -> tuple[lis
 
 
 def load_dotfiles() -> tuple[list[dict], list[str]]:
-    """`[[files.dotfiles]]` из config.toml: список {source, target?, posthook?} + warnings.
+    """`[[files.dotfiles]]` из config.toml: список {source, target?, mode, posthook?} + warnings.
 
     source — путь к файлу/папке относительно корня репо (обязателен); target — путь
     назначения в $HOME (поддержка ~ и абсолютных, разворачивается на этапе install;
-    опционален — без него симлинк не ставится); posthook — shell-команда, выполняемая
+    опционален для posthook); mode — symlink (по умолчанию) или sync; posthook — shell-команда, выполняемая
     после раскладки записи (опциональна; env SOURCE/TARGET, см. cli/files.py). Не про
     Claude Code — про общий сетап машины. Запись без source, либо без target и без
     posthook (ничего бы не сделала), пропускается с предупреждением. Секции нет —
@@ -997,7 +995,11 @@ def load_dotfiles() -> tuple[list[dict], list[str]]:
             warnings.append(
                 f"[[files.dotfiles]] #{i}: нет ни target, ни posthook — пропуск")
             continue
-        out.append({"source": source, "target": target, "posthook": posthook})
+        mode = item.get("mode", "symlink")
+        if mode not in ("symlink", "sync") or (mode == "sync" and not target):
+            warnings.append(f"[[files.dotfiles]] #{i}: недопустимый mode={mode!r} или отсутствует target — пропуск")
+            continue
+        out.append({"source": source, "target": target, "posthook": posthook, "mode": mode})
     return out, warnings
 
 
@@ -1125,8 +1127,8 @@ def load_mcp(context: ConfigContext | None = None) -> tuple[list[McpServer], lis
 def _ai_aot(doc, key):
     """Найти/создать array-of-tables [[ai.<key>]] в tomlkit-документе.
 
-    Домен Claude вложен в таблицу [claude] (см. _claude/_files). Создаёт таблицу
-    [claude] и вложенный AoT при отсутствии; комментарии/форматирование сохраняются.
+    Создаёт таблицу [ai] и вложенный AoT при отсутствии;
+    комментарии/форматирование сохраняются.
     """
     ai = doc.get("ai")
     if ai is None:
@@ -1232,20 +1234,16 @@ def add_source(
     if rel_path in paths:
         return False
 
-    # Рендерим новый [[ai.*]] как текст и дописываем в конец файла. tomlkit
-    # при append в AoT кладёт отбивку внутрь header'а ([[ai.*]] + пустая
-    # строка), что ломает выравнивание; текстовый append даёт ровно тот же стиль, что в base.
-    enabled = "true" if section == "plugins" else '["*"]'
-    block = (f"\n[[ai.{section}]]\n"
-             f'path = "{rel_path}"\n'
-             f"enabled = {enabled}\n")
+    # Добавление в существующий AoT не разрывает домен ai другими таблицами.
+    # Повторное открытие ai в конце файла ломает последующее редактирование в tomlkit.
+    doc = tomlkit.parse(CONFIG.read_text()) if CONFIG.is_file() else tomlkit.document()
+    entry = tomlkit.table()
+    entry["path"] = rel_path
+    entry["enabled"] = True if section == "plugins" else ["*"]
     if exclude:
-        block += f"exclude = {tomlkit.item(exclude).as_string()}\n"
-
-    existing = CONFIG.read_text() if CONFIG.is_file() else ""
-    if existing and not existing.endswith("\n"):
-        existing += "\n"
-    CONFIG.write_text(existing + block)
+        entry["exclude"] = exclude
+    _ai_aot(doc, section).append(entry)
+    CONFIG.write_text(tomlkit.dumps(doc))
     return True
 
 

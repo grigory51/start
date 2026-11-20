@@ -20,3 +20,5 @@ config.local.toml
 .omc/
 dotfiles/orcaslicer/default/filament/*.info
 dotfiles/orcaslicer/default/process/*.info
+.hallmark
+.playwright-mcp

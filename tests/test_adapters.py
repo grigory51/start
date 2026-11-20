@@ -12,9 +12,72 @@ from unittest.mock import patch
 import tomllib
 
 from cli import adapters, config
+from cli.adapters import common
 
 
 class AdapterTests(unittest.TestCase):
+    def test_plugin_exclusions_apply_to_both_platforms_and_preserve_sources(self) -> None:
+        for layout in ("root", "nested", "inline"):
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory() as raw:
+                root = Path(raw).resolve()
+                source = root / "source"
+                native = source / "nested" if layout == "nested" else source
+                skill_root = native / "bundle" if layout == "inline" else native
+                skill_paths = []
+                for name in ("keep", "hidden"):
+                    skill = skill_root / "skills" / name
+                    skill.mkdir(parents=True)
+                    (skill / "SKILL.md").write_text(
+                        f"---\nname: {name}\ndescription: Demo\n---\n\nDemo\n"
+                    )
+                    skill_paths.append(str(skill.relative_to(native)))
+                (native / "commands").mkdir()
+                (native / "commands" / "hidden.md").write_text("Hidden command\n")
+                (native / ".mcp.json").write_text('{"mcpServers":{}}')
+                manifest = {"name": "demo", "description": "Demo", "skills": skill_paths}
+                for platform in ("claude", "codex"):
+                    directory = native / f".{platform}-plugin"
+                    directory.mkdir()
+                    (directory / "plugin.json").write_text(json.dumps(manifest))
+                marketplace_dir = source / ".claude-plugin"
+                marketplace_dir.mkdir(exist_ok=True)
+                entry = {
+                    "name": "demo", "source": "./nested" if layout == "nested" else "./",
+                }
+                if layout == "inline":
+                    entry.update(source="./bundle", skills=["./skills/keep", "./skills/hidden"])
+                (marketplace_dir / "marketplace.json").write_text(json.dumps({
+                    "name": "demo-marketplace", "plugins": [entry],
+                }))
+                plugin = config.Plugin(
+                    path=source, source="source", marketplace="demo-marketplace",
+                    plugin="demo", enabled=True, exclude_skills=("hidden",),
+                    platform_paths={"claude": native, "codex": native},
+                )
+                for platform, adapter in (("claude", adapters.claude_plugin), ("codex", adapters.codex_plugin)):
+                    destination = root / platform / "demo"
+                    generated = adapter(plugin, destination=destination)
+                    bundled = generated / native.relative_to(source) if platform == "claude" else generated
+                    self.assertEqual(
+                        {path.name for path in adapters._skill_roots(bundled, platform)}, {"keep"},
+                    )
+                    metadata = json.loads((bundled / f".{platform}-plugin" / "plugin.json").read_text())
+                    self.assertEqual(len(metadata["skills"]), 1)
+                    self.assertFalse((bundled / skill_root.relative_to(native) / "skills" / "hidden").exists())
+                    self.assertFalse((bundled / "commands" / "hidden.md").exists())
+                    self.assertTrue((bundled / ".mcp.json").is_file())
+                    if platform == "claude" and layout == "inline":
+                        marketplace = json.loads((generated / ".claude-plugin" / "marketplace.json").read_text())
+                        self.assertEqual(marketplace["plugins"][0]["skills"], ["./skills/keep"])
+                self.assertTrue((skill_root / "skills" / "hidden" / "SKILL.md").is_file())
+                self.assertTrue((native / "commands" / "hidden.md").is_file())
+                plugin.exclude_skills = ()
+                self.assertEqual(adapters.claude_plugin(plugin), source)
+                generated = adapters.codex_plugin(plugin, destination=root / "codex" / "demo")
+                self.assertEqual(
+                    {path.name for path in adapters._skill_roots(generated, "codex")}, {"keep", "hidden"},
+                )
+
     def test_skill_frontmatter_is_normalized(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             skill = Path(raw) / "demo"
@@ -156,6 +219,38 @@ class AdapterTests(unittest.TestCase):
             )
             rendered = tomllib.loads(adapters.render_codex_agent(source))
             self.assertEqual(rendered["sandbox_mode"], "read-only")
+
+    def test_agent_materialization_for_both_platforms(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            source = root / "reviewer.md"
+            original = "---\nname: reviewer\ndescription: Reviews code\n---\n\nReview only.\n"
+            source.write_text(original)
+            with patch.dict(os.environ, {"XDG_DATA_HOME": str(root / "data")}):
+                codex_path = adapters.codex_agent(config.Agent(name="reviewer", path=source))
+                self.assertEqual(
+                    codex_path, root / "data/start/generated/codex/agents/reviewer.toml",
+                )
+                self.assertEqual(
+                    tomllib.loads(codex_path.read_text())["developer_instructions"], "Review only.",
+                )
+                claude_path = adapters.claude_agent(config.Agent(name="reviewer", path=codex_path))
+                self.assertEqual(
+                    claude_path, root / "data/start/generated/claude/agents/reviewer.md",
+                )
+                self.assertIn("model: inherit", claude_path.read_text())
+                self.assertIn("Review only.", claude_path.read_text())
+                for platform, native_path in (("codex", codex_path), ("claude", claude_path)):
+                    copy = adapters.materialize_agent(native_path, platform, "copy")
+                    self.assertEqual(copy.name, "copy" + native_path.suffix)
+                    self.assertEqual(copy.read_text(), native_path.read_text())
+                self.assertEqual(
+                    adapters.codex_agent(config.Agent(name="native", path=codex_path)), codex_path,
+                )
+                self.assertEqual(
+                    adapters.claude_agent(config.Agent(name="native", path=source)), source,
+                )
+            self.assertEqual(source.read_text(), original)
 
     def test_agent_skill_warnings_accept_enabled_and_qualified_plugin_skills(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
@@ -329,7 +424,7 @@ class AdapterTests(unittest.TestCase):
                 platforms=("codex",),
                 platform_paths={"codex": Path(raw)},
             )
-            with patch.object(adapters, "_skill_roots", side_effect=OSError("gone")):
+            with patch.object(common, "_skill_roots", side_effect=OSError("gone")):
                 warnings = adapters.agent_skill_warnings(
                     config.Agent(name="agent", path=source), "codex", [], [plugin]
                 )
@@ -382,7 +477,7 @@ class AdapterTests(unittest.TestCase):
                 ],
             )
 
-    def test_agent_skill_warnings_respect_plugin_excludes_and_platforms(self) -> None:
+    def test_agent_skill_warnings_respect_plugin_platforms(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             source = root / "agent.md"
@@ -407,16 +502,25 @@ class AdapterTests(unittest.TestCase):
                 plugin="plugin",
                 enabled=True,
                 platforms=("claude",),
-                codex_exclude_skills=("excluded",),
                 platform_paths={"codex": plugin_root},
             )
             self.assertEqual(
                 adapters.agent_skill_warnings(agent, "codex", [], [plugin]),
                 [
-                    "агент 'demo': навык 'plugin:excluded' для codex не найден",
+                    "агент 'demo': навык 'plugin:excluded' для codex не поддерживает платформу",
                     "агент 'demo': навык 'plugin:other' для codex не поддерживает платформу",
                 ],
             )
+            plugin.platforms = ("codex",)
+            for platform in ("claude", "codex"):
+                self.assertEqual(
+                    adapters.agent_skill_warnings(agent, platform, [], [plugin]), []
+                )
+            plugin.exclude_skills = ("excluded",)
+            for platform in ("claude", "codex"):
+                warnings = adapters.agent_skill_warnings(agent, platform, [], [plugin])
+                self.assertEqual(len(warnings), 1)
+                self.assertIn("plugin:excluded", warnings[0])
 
     def test_claude_plugin_generates_codex_bundle(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
@@ -438,6 +542,11 @@ class AdapterTests(unittest.TestCase):
             (skill / "SKILL.md").write_text(
                 "---\nname: demo-skill\ndescription: Demo skill\n"
                 "argument-hint: x\n---\n\nDo it.\n"
+            )
+            printer_skill = plugin_root / "skills" / "bambu-labs"
+            printer_skill.mkdir()
+            (printer_skill / "SKILL.md").write_text(
+                "---\nname: bambu-labs\ndescription: Printer\n---\n\n# Printer\n"
             )
             shared = plugin_root / "shared"
             shared.mkdir()
@@ -487,6 +596,7 @@ class AdapterTests(unittest.TestCase):
                 enabled=True,
                 description="Demo",
                 platform_paths={"claude": plugin_root},
+                exclude_skills=("bambu-labs",),
             )
             with patch.dict(os.environ, {"XDG_DATA_HOME": str(root / "data")}):
                 generated = adapters.codex_plugin(plugin)
@@ -497,6 +607,10 @@ class AdapterTests(unittest.TestCase):
             self.assertEqual(manifest["author"]["name"], "Upstream plugin author")
             self.assertIsInstance(manifest["interface"], dict)
             self.assertNotIn("hooks", manifest)
+            self.assertEqual(
+                {path.name for path in (generated / "skills").iterdir()},
+                {"demo-skill"},
+            )
             normalized = (generated / "skills" / "demo-skill" / "SKILL.md").read_text()
             self.assertNotIn("argument-hint", normalized)
             self.assertFalse(
@@ -631,8 +745,8 @@ class AdapterTests(unittest.TestCase):
                 plugin="cad",
                 enabled=True,
                 description="CAD",
-                codex_exclude_skills=("bambu-labs",),
                 platform_paths={"codex": plugin_root},
+                exclude_skills=("bambu-labs",),
             )
 
             with patch.dict(os.environ, {"XDG_DATA_HOME": str(root / "data")}):
