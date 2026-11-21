@@ -9,10 +9,10 @@ from pathlib import Path
 from .. import config
 from .common import (
     AdapterError,
-    _agent_metadata,
     _exclude_plugin_skills,
     _plugin_manifest,
     _replace_dir,
+    _source_metadata,
     _validate_internal_symlinks,
     _write_agent,
     _yaml_quote,
@@ -21,7 +21,7 @@ from .common import (
 
 
 def render_claude_agent(source: Path) -> str:
-    meta, body = _agent_metadata(source)
+    meta, body = _source_metadata(source)
     name = str(meta.get("name") or source.stem).strip()
     description = str(meta.get("description") or "").strip()
     if not name or not description or not body.strip():

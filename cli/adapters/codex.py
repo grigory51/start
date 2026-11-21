@@ -12,12 +12,11 @@ import tomlkit
 from .. import config
 from .common import (
     AdapterError,
-    _agent_metadata,
     _exclude_plugin_skills,
     _plugin_manifest,
     _replace_dir,
     _skill_roots,
-    _split_frontmatter,
+    _source_metadata,
     _validate_internal_symlinks,
     _write_agent,
     _yaml_quote,
@@ -30,8 +29,7 @@ _NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 def normalized_skill_text(source: Path) -> str:
     """Return a Codex-compatible SKILL.md with only name/description metadata."""
-    text = source.read_text(errors="replace")
-    meta, body = _split_frontmatter(text)
+    meta, body = _source_metadata(source)
     name = str(meta.get("name") or source.parent.name).strip()
     description = str(meta.get("description") or "").strip()
     if not _NAME_RE.fullmatch(name):
@@ -94,7 +92,7 @@ def codex_skill(skill: config.Skill, *, dry_run: bool = False) -> Path:
 
 
 def render_codex_agent(source: Path) -> str:
-    meta, body = _agent_metadata(source)
+    meta, body = _source_metadata(source)
     name = str(meta.get("name") or source.stem).strip()
     description = str(meta.get("description") or "").strip()
     if not name or not description or not body.strip():
@@ -263,7 +261,7 @@ def _legacy_codex_hooks(plugin_root: Path) -> Path | None:
 
 
 def _command_skill(source: Path, destination: Path) -> None:
-    meta, body = _split_frontmatter(source.read_text(errors="replace"))
+    meta, body = _source_metadata(source)
     description = str(meta.get("description") or f"Run the {source.stem} workflow.")
     destination.mkdir(parents=True, exist_ok=True)
     (destination / "SKILL.md").write_text(

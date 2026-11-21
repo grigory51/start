@@ -68,10 +68,9 @@ enabled = ["*"]
   check = "command -v bun"
   hint = "curl -fsSL https://bun.sh/install | bash  (или brew install oven-sh/bun/bun). Затем плеер: cd contrib/lottie && bun install && bun dev"
 
-# Один универсальный frontend-design skill без plugin hooks и companion agents.
 [[ai.skills]]
 path = "contrib/impeccable/.agents/skills"
-enabled = ["impeccable"]
+enabled = []
   [[ai.skills.requirements]]
   name = "Impeccable engine"
   check = 'IMPECCABLE_LAUNCHER_PROBE=1 sh contrib/impeccable/.agents/skills/impeccable/scripts/impeccable engine-probe'
@@ -104,11 +103,15 @@ enabled = ["*"]
 
 [[ai.skills]]
 path = "contrib/anthropic-skills/skills"
-enabled = ["frontend-design"]
+enabled = []
 
 [[ai.skills]]
 path = "contrib/taste-skill/skills"
 enabled = ["taste-skill"]
+
+[[ai.skills]]
+path = "contrib/emil-skills/skills"
+enabled = ["emil-design-eng"]
 
 [[ai.skills]]
 path = "contrib/brand-building-skills/skills"
@@ -132,9 +135,6 @@ enabled = ["unity-csharp-scripting", "unity-input-system", "unity-physics", "uni
 # первое вхождение (как у скилов). У агентов нет TUI-toggle, но enabled-список тоже
 # действует: линкуются только включённые им. (Агенты плагинов идут через [[ai.plugins]].)
 
-[[ai.skills]]
-path = "contrib/emil-skills/skills"
-enabled = ["*"]
 [[ai.agents]]
 path = "ai/agents"
 enabled = ["*"]
@@ -177,7 +177,7 @@ enabled = true
 
 [[ai.plugins]]
 path = "contrib/ui-ux-pro-max-skill"
-enabled = true
+enabled = false
 exclude_skills = ["banner-design", "brand", "design", "slides", "ui-styling"]
 
 # ast-index — структурный поиск по коду (символы/вызовы/иерархии) вместо grep.
@@ -250,7 +250,7 @@ enabled = true
 
 [[ai.plugins]]
 path = "contrib/hallmark"
-enabled = true
+enabled = false
 
 # --- MCP-серверы (user-scope) -------------------------------------------------
 #

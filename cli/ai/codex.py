@@ -11,9 +11,11 @@ from pathlib import Path
 from typing import Literal
 
 import tomlkit
+from yaml import YAMLError
 
 from .. import adapters, config, plugins
 from ..config import REPO_DIR
+from ..frontmatter import read_frontmatter
 from ..install import Ctx, _is_ours, _readlink, link
 
 
@@ -204,13 +206,6 @@ def remove_legacy_agent_links(ctx: Ctx) -> None:
         ctx.say(f"  - legacy symlink агентов: {removed}")
 
 
-def _strip_frontmatter(text: str) -> str:
-    if not text.startswith("---\n"):
-        return text
-    end = text.find("\n---", 4)
-    return text[end + 4:].lstrip("\n") if end >= 0 else text
-
-
 def install_instructions(ctx: Ctx) -> None:
     global_source = REPO_DIR / "ai" / "instructions" / "global.md"
     rules_source = REPO_DIR / "ai" / "rules" / "my-principles.md"
@@ -218,7 +213,13 @@ def install_instructions(ctx: Ctx) -> None:
         return
     text = global_source.read_text().rstrip()
     if rules_source.is_file():
-        text += "\n\n" + _strip_frontmatter(rules_source.read_text()).rstrip()
+        try:
+            _, rules = read_frontmatter(rules_source)
+        except YAMLError as error:
+            ctx.say(f"  ! {rules_source}: ошибка YAML в frontmatter: {error}")
+            ctx.errors += 1
+            return
+        text += "\n\n" + rules.rstrip()
     generated = adapters.data_dir() / "generated" / "codex" / "AGENTS.md"
     if not ctx.dry_run:
         generated.parent.mkdir(parents=True, exist_ok=True)

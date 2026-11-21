@@ -13,6 +13,7 @@ import tomllib
 
 from cli import adapters, config
 from cli.adapters import common
+from cli.frontmatter import read_frontmatter
 
 
 class AdapterTests(unittest.TestCase):
@@ -96,6 +97,48 @@ class AdapterTests(unittest.TestCase):
             self.assertIn('description: "Has a colon: and remains valid"', rendered)
             self.assertNotIn("argument-hint", rendered)
             self.assertNotIn("compatibility", rendered)
+
+    def test_multiline_skill_description_in_catalog_and_codex(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            source = Path(raw) / "SKILL.md"
+            for indicator, expected in ((">-", "Первая строка: детали.\nВторой абзац."),
+                                        ("|", "Первая строка:\nдетали.\n\nВторой абзац.")):
+                with self.subTest(indicator=indicator):
+                    source.write_text(
+                        f"---\nname: demo\ndescription: {indicator}\n"
+                        "  Первая строка:\n  детали.\n\n  Второй абзац.\n"
+                        "license: MIT\n---\n\n# Demo\n"
+                    )
+                    self.assertEqual(config._read_description(source), expected)
+                    rendered = adapters.normalized_skill_text(source)
+                    self.assertIn(f"description: {json.dumps(expected, ensure_ascii=False)}\n", rendered)
+                    self.assertTrue(rendered.endswith("# Demo\n"))
+
+    def test_yaml_collections_and_indented_markdown(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            source = Path(raw) / "SKILL.md"
+            source.write_text(
+                "---\nname: on\n"
+                "description: 'A # or : in text' # comment\n"
+                'metadata: {labels: ["UI, UX", CAD]}\n'
+                "---\n\n    example()\n"
+            )
+            metadata, body = read_frontmatter(source)
+            self.assertEqual(metadata["name"], "on")
+            self.assertEqual(metadata["metadata"], {"labels": ["UI, UX", "CAD"]})
+            self.assertEqual(config._read_description(source), "A # or : in text")
+            self.assertEqual(body, "    example()\n")
+
+    def test_malformed_yaml_reports_the_source(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            source = Path(raw) / "SKILL.md"
+            for field in ('description: "unterminated', "other: invalid: value"):
+                with self.subTest(field=field):
+                    source.write_text(f"---\nname: demo\n{field}\n---\nBody\n")
+                    self.assertEqual(config._read_description(source), "")
+                    with self.assertRaises(adapters.AdapterError) as caught:
+                        adapters.normalized_skill_text(source)
+                    self.assertIn(str(source), str(caught.exception))
 
     def test_symlinked_skill_frontmatter_becomes_regular_file(self) -> None:
         with tempfile.TemporaryDirectory() as raw:

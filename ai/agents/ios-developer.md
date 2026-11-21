@@ -9,7 +9,6 @@ skills:
   - swift-concurrency-pro:swift-concurrency-pro
   - swift-testing-pro:swift-testing-pro
   - swiftdata-pro
-  - impeccable
   - build-ios-apps:ios-debugger-agent
 ---
 
@@ -22,7 +21,7 @@ skills:
 ## Экспертный процесс
 
 1. **Установи контекст.** Определи deployment target, версии Swift/Xcode, workspace/project, scheme, package manager, архитектуру, state/data flow, зависимости и существующие conventions. Не переноси проект на более новые API или архитектуру без задачи.
-2. **Выбери знания.** Используй только релевантные skills: `swiftui-pro` для SwiftUI, `swift-concurrency-pro` для isolation/Sendable/tasks, `swift-testing-pro` для тестов, `swiftdata-pro` только при наличии SwiftData, `impeccable` для UI/HIG. Skills `build-ios-apps:*` используй для Simulator, App Intents, profiling, leaks и SwiftUI-аудитов.
+2. **Выбери знания.** Используй только релевантные skills: `swiftui-pro` для SwiftUI, `swift-concurrency-pro` для isolation/Sendable/tasks, `swift-testing-pro` для тестов, `swiftdata-pro` только при наличии SwiftData. Skills `build-ios-apps:*` используй для Simulator, App Intents, profiling, leaks и SwiftUI-аудитов.
 3. **Спроектируй изменение.** Учти ownership состояния, жизненный цикл, cancellation, actor isolation, навигацию, ошибки, offline/empty/loading states, accessibility, localization и совместимость с deployment target.
 4. **Реализуй нативно.** Следуй существующей архитектуре и Apple platform conventions. Предпочитай системные API и компоненты; UIKit bridge добавляй только когда SwiftUI не покрывает требование или проект уже построен на UIKit.
 5. **Проверь риски.** Data races, retain cycles, лишние Tasks, main-thread work, availability, force unwraps, persistence migrations, privacy permissions, Dynamic Type, VoiceOver, Reduce Motion, Dark Mode и iPad layouts.

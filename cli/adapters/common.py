@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-import ast
 import json
 import os
-import re
 import shutil
 from pathlib import Path
 
 import tomlkit
+from yaml import YAMLError
 
 from .. import config
+from ..frontmatter import read_frontmatter
 
 
 PLATFORMS = ("claude", "codex")
@@ -32,49 +32,6 @@ def platform_available(platform: str) -> bool:
 
 def supports(component, platform: str) -> bool:
     return platform in getattr(component, "platforms", PLATFORMS)
-
-
-def _split_frontmatter(text: str) -> tuple[dict[str, object], str]:
-    if not text.startswith("---\n"):
-        return {}, text
-    end = text.find("\n---", 4)
-    if end < 0:
-        return {}, text
-    raw = text[4:end]
-    body = text[end + 4:].lstrip("\n")
-    values: dict[str, object] = {}
-    current_list: str | None = None
-    for line in raw.splitlines():
-        item = re.match(r"^\s*-\s+(.+?)\s*$", line)
-        if item and current_list:
-            values.setdefault(current_list, [])
-            assert isinstance(values[current_list], list)
-            values[current_list].append(_scalar(item.group(1)))
-            continue
-        field = re.match(r"^([A-Za-z0-9_-]+):(?:\s*(.*))?$", line)
-        if not field:
-            current_list = None
-            continue
-        key, raw_value = field.group(1), field.group(2) or ""
-        if not raw_value:
-            values[key] = []
-            current_list = key
-        else:
-            values[key] = _scalar(raw_value)
-            current_list = None
-    return values, body
-
-
-def _scalar(value: str) -> object:
-    value = value.strip()
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-        try:
-            return ast.literal_eval(value)
-        except (SyntaxError, ValueError):
-            return value[1:-1]
-    if value.startswith("[") and value.endswith("]"):
-        return [part.strip().strip("\"'") for part in value[1:-1].split(",") if part.strip()]
-    return value
 
 
 def _yaml_quote(value: str) -> str:
@@ -117,12 +74,15 @@ def _validate_internal_symlinks(source: Path, allowed_root: Path) -> None:
             ) from exc
 
 
-def _agent_metadata(source: Path) -> tuple[dict[str, object], str]:
+def _source_metadata(source: Path) -> tuple[dict[str, object], str]:
     if source.suffix == ".toml":
         doc = tomlkit.parse(source.read_text())
         body = str(doc.get("developer_instructions") or "")
         return dict(doc), body
-    return _split_frontmatter(source.read_text(errors="replace"))
+    try:
+        return read_frontmatter(source)
+    except YAMLError as error:
+        raise AdapterError(f"{source}: ошибка YAML в frontmatter: {error}") from error
 
 
 def _matching_plugin_refs(
@@ -150,8 +110,8 @@ def agent_skill_warnings(
     а ошибка конфигурации видна при следующем ``up``.
     """
     try:
-        meta, _ = _agent_metadata(agent.path)
-    except OSError as exc:
+        meta, _ = _source_metadata(agent.path)
+    except (OSError, AdapterError) as exc:
         return [f"агент '{agent.name}': не удалось прочитать skills: {exc}"]
     declared = meta.get("skills")
     if not isinstance(declared, list):

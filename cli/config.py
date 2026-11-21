@@ -23,6 +23,9 @@ from pathlib import Path
 from typing import Any, Literal
 
 import tomlkit
+from yaml import YAMLError
+
+from .frontmatter import read_frontmatter
 
 REPO_DIR = Path(__file__).resolve().parent.parent
 CONFIG = REPO_DIR / "config.toml"
@@ -383,29 +386,6 @@ def is_skill(p: Path) -> bool:
     return p.is_dir() and (p / "SKILL.md").is_file()
 
 
-def _frontmatter_field(text: str, key: str) -> str:
-    """Достать одно поле верхнего уровня из YAML-frontmatter (--- ... ---).
-
-    Без зависимости от yaml: ищем строку `key: value` в первом блоке между
-    разделителями ---. Поддерживает простые однострочные значения в кавычках.
-    """
-    if not text.startswith("---"):
-        return ""
-    end = text.find("\n---", 3)
-    if end == -1:
-        return ""
-    block = text[3:end]
-    prefix = f"{key}:"
-    for line in block.splitlines():
-        s = line.strip()
-        if s.startswith(prefix):
-            val = s[len(prefix):].strip()
-            if len(val) >= 2 and val[0] in "\"'" and val[-1] == val[0]:
-                val = val[1:-1]
-            return val
-    return ""
-
-
 def _read_description(path: Path, key: str = "description") -> str:
     """Прочитать поле description из frontmatter файла. '' при любой ошибке."""
     if path.suffix == ".toml":
@@ -414,11 +394,11 @@ def _read_description(path: Path, key: str = "description") -> str:
         except (OSError, tomllib.TOMLDecodeError):
             return ""
     try:
-        # хватает первых ~4 КБ — frontmatter всегда в начале
-        head = path.read_text(errors="replace")[:4096]
-    except OSError:
+        metadata, _ = read_frontmatter(path)
+    except (OSError, YAMLError):
         return ""
-    return _frontmatter_field(head, key)
+    value = metadata.get(key)
+    return value.strip() if isinstance(value, str) else ""
 
 
 # --- чтение -------------------------------------------------------------------
