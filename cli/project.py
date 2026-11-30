@@ -14,8 +14,11 @@ from typing import Any
 
 import tomlkit
 
-from . import adapters, claudejson, config, plugins
+from . import adapters, config, plugins
+from .ai import claude
+from .adapters import kimi as kimi_adapter
 from .ai.codex import _codex_mcp, _tree_hash
+from .ai.kimi import mcp_spec
 from .install import Ctx
 
 
@@ -30,6 +33,9 @@ class ProjectPlan:
     links: dict[Path, Path] = field(default_factory=dict)
     bundles: list[tuple[config.Plugin, Path]] = field(default_factory=list)
     requirements: dict[str, list[dict]] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+    plugin_files: set[Path] = field(default_factory=set)
+    plugin_servers: set[str] = field(default_factory=set)
 
 
 def _read(path: Path) -> dict:
@@ -48,7 +54,7 @@ def _leaves(value: dict, prefix: tuple[str, ...] = ()) -> dict[tuple[str, ...], 
     result = {}
     for key, child in value.items():
         path = (*prefix, key)
-        if isinstance(child, dict):
+        if isinstance(child, dict) and prefix != ('mcpServers',):
             result.update(_leaves(child, path))
         else:
             result[path] = child
@@ -99,7 +105,8 @@ def _reconcile(current: dict, wanted: dict, previous: list[dict]) -> tuple[dict,
     for path, value in _leaves(wanted).items():
         exists, original = _get(result, path)
         if exists and isinstance(original, list) and isinstance(value, list):
-            if path[0] == 'hooks' or path[-1] == 'disabledMcpServers':
+            if (path[0] == 'hooks' or path[-1] == 'disabledMcpServers'
+                    or path in {('permission', 'rules'), ('workspace', 'additional_dir')}):
                 value = deepcopy(original) + [item for item in value if item not in original]
             elif path == ('skills', 'config') or path == ('plugins',):
                 identity = 'path' if path[0] == 'skills' else 'name'
@@ -117,6 +124,80 @@ def _checked(result: tuple[list, list[str]]) -> list:
     return values
 
 
+def _project_skill(plan: ProjectPlan, source: Path, target: Path, text: str) -> None:
+    document = target / 'SKILL.md'
+    if document in plan.files:
+        raise ValueError(f'Повторяющийся проектный skill: {target.name}')
+    plan.files[document] = text
+    for item in source.iterdir():
+        if item.name != 'SKILL.md':
+            plan.links[target / item.name] = item
+
+
+def _project_plugin_paths(value: Any, root: Path) -> Any:
+    if isinstance(value, str):
+        for token in ('${CLAUDE_PLUGIN_ROOT}', '${KIMI_PLUGIN_ROOT}', '${PLUGIN_ROOT}'):
+            value = value.replace(token, str(root))
+    elif isinstance(value, dict):
+        return {key: _project_plugin_paths(item, root) for key, item in value.items()}
+    elif isinstance(value, list):
+        return [_project_plugin_paths(item, root) for item in value]
+    return value
+
+
+def _project_kimi_plugin(plan: ProjectPlan, plugin: config.Plugin, skill_names: dict[str, str]) -> None:
+    """Kimi позволяет устанавливать плагины целиком только на уровне пользователя."""
+    parts = kimi_adapter.plugin_components(plugin)
+    root = plan.root / '.kimi-code'
+    prefix = kimi_adapter.project_plugin_prefix(plugin)
+    previous_files = set(plan.files) | set(plan.links)
+    for skill in parts.skills:
+        name = f'{prefix}-{skill.name}'
+        text = kimi_adapter.render_kimi_skill(skill / 'SKILL.md', name=name)
+        if instructions := parts.manifest.get('skillInstructions'):
+            text = text.rstrip() + '\n\n' + instructions + '\n'
+        _project_skill(plan, skill, root / 'skills' / name, text)
+    for command in parts.commands:
+        relative = command.relative_to(parts.root).with_suffix('')
+        command_name = '-'.join(part for part in relative.parts if part != 'commands')
+        name = f'{prefix}-command-{command_name}'
+        target = root / 'skills' / name / 'SKILL.md'
+        if target in plan.files:
+            raise ValueError(f'Повторяющаяся проектная команда: {name}')
+        plan.files[target] = kimi_adapter.render_kimi_skill(command, name=name)
+    for agent in parts.agents:
+        name = f'{prefix}-{agent.stem}'
+        target = root / 'agents' / f'{name}.md'
+        if target in plan.files:
+            raise ValueError(f'Повторяющийся проектный агент: {name}')
+        plan.files[target] = kimi_adapter.render_kimi_agent(agent, name=name, skill_names=skill_names)
+    new_files = (set(plan.files) | set(plan.links)) - previous_files
+    for path in new_files & plan.files.keys():
+        plan.files[path] = _project_plugin_paths(plan.files[path], parts.root)
+    plan.plugin_files.update(new_files)
+    if parts.mcp_servers and not plan.skip_settings:
+        servers = plan.documents.setdefault(root / 'mcp.json', {}).setdefault('mcpServers', {})
+        for key, spec in parts.mcp_servers.items():
+            name = f'{prefix}-{key}'
+            if name in servers:
+                raise ValueError(f'Повторяющееся имя MCP: {name}')
+            server = config.McpServer(name, spec.get('enabled', True), _project_plugin_paths(spec, parts.root))
+            entry = mcp_spec(server)
+            if 'command' in entry:
+                if entry['command'].startswith('./'):
+                    entry['command'] = str(parts.root / entry['command'])
+                entry['cwd'] = str(parts.root / entry.get('cwd', '.'))
+            servers[name] = entry
+            plan.plugin_servers.add(name)
+    global_features = [key for key in ('sessionStart', 'systemPrompt', 'systemPromptPath')
+                       if parts.manifest.get(key)]
+    if parts.hooks:
+        global_features.append('hooks')
+    if global_features:
+        plan.warnings.append(f"Kimi загружает {plugin.plugin} ({', '.join(global_features)}) "
+                             "только при установке плагина на уровне пользователя")
+
+
 def build_plan(
     context: config.ConfigContext, *, only: str | None = None,
     skip_settings: bool = False, skip_seed: bool = False,
@@ -128,10 +209,12 @@ def build_plan(
     root = context.root
     managed = root / '.start'
     codex: dict = {}
-    claude: dict = {}
-    global_skills = {s.name: s for s in config.load(global_context).enabled_skills}
-    trusted_requirements = {s.source: s.requirements for s in config.load(global_context).skills}
-    trusted_requirements.update({p.source: p.requirements for p in _checked(config._discover_plugins(global_context))})
+    claude_settings: dict = {}
+    global_catalog = config.load(global_context)
+    global_skills = {s.name: s for s in global_catalog.enabled_skills}
+    global_plugins = {p.source: p for p in _checked(config._discover_plugins(global_context))}
+    trusted_requirements = {s.source: s.requirements for s in global_catalog.skills}
+    trusted_requirements.update({source: p.requirements for source, p in global_plugins.items()})
     skills = config.load(context)
     if skills.warnings:
         raise ValueError('Ошибка источников skills проекта')
@@ -141,13 +224,29 @@ def build_plan(
     for name, agent in global_agents.items():
         if agent.source in context.project_keys.get('agents', set()) and name not in effective_agents:
             raise ValueError(f"Платформы не поддерживают проектное отключение глобального агента: {name}")
+    project_plugins = config.load_plugins(context) if skip_seed else _checked(config._discover_plugins(context))
+    kimi_skill_names = {}
+    if 'kimi' in platforms and (context.project_keys.get('agents') or context.project_keys.get('plugins')):
+        projected_sources = {
+            plugin.source for plugin in project_plugins
+            if plugin.source in context.project_keys.get('plugins', set())
+            and not (plugin.source in global_plugins and global_plugins[plugin.source].enabled
+                     and adapters.supports(global_plugins[plugin.source], 'kimi'))
+        }
+        kimi_skill_names = kimi_adapter.skill_aliases(
+            skills.enabled_skills, project_plugins, project_plugins=projected_sources,
+        )
 
     for platform in platforms:
         platform_config = context.project_document.get('ai', {}).get('platforms', {}).get(platform, {})
-        destination = codex if platform == 'codex' else claude
-        raw = platform_config.get('config' if platform == 'codex' else 'settings', {})
+        destination = {'codex': codex, 'claude': claude_settings}.get(platform, {})
+        raw = platform_config.get('settings' if platform == 'claude' else 'config', {})
         if not isinstance(raw, dict):
             raise ValueError(f"Неверные настройки платформы {platform}")
+        if platform == 'kimi':
+            allowed = {('permission', 'rules'), ('workspace', 'additional_dir')}
+            if set(_leaves(raw)) - allowed:
+                raise ValueError('Настройка Kimi недоступна на уровне проекта')
         if platform == 'codex':
             forbidden = {'openai_base_url', 'chatgpt_base_url', 'apps_mcp_product_sku', 'model_provider',
                          'model_providers', 'notify', 'profile', 'profiles', 'experimental_realtime_ws_base_url', 'otel'}
@@ -172,10 +271,13 @@ def build_plan(
                 destination.setdefault('mcp_servers', {})[server.name] = (
                     _codex_mcp(server) | {'enabled': True} if server.enabled else {'enabled': False}
                 )
-            elif not skip_settings:
+            elif platform == 'kimi' and not skip_settings:
+                servers_doc = plan.documents.setdefault(root / '.kimi-code/mcp.json', {})
+                servers_doc.setdefault('mcpServers', {})[server.name] = mcp_spec(server)
+            elif platform == 'claude' and not skip_settings:
                 if server.enabled:
-                    plan.documents.setdefault(claudejson.CLAUDE_JSON, {}).setdefault('projects', {}).setdefault(
-                        str(root), {}).setdefault('mcpServers', {})[server.name] = claudejson._normalize(server.server)
+                    plan.documents.setdefault(claude.CLAUDE_JSON, {}).setdefault('projects', {}).setdefault(
+                        str(root), {}).setdefault('mcpServers', {})[server.name] = claude.normalize_server(server.server)
                 else:
                     destination.setdefault('disabledMcpServers', []).append(server.name)
 
@@ -185,19 +287,18 @@ def build_plan(
                 continue
             if old and skill == old:
                 continue
-            if platform == 'claude' and old and not skill.enabled:
-                raise ValueError(f"Claude не поддерживает проектное отключение глобального skill: {skill.name}")
+            if platform in ('claude', 'kimi') and old and adapters.supports(old, platform) and not skill.enabled:
+                raise ValueError(f"{platform.capitalize()} не поддерживает проектное отключение глобального skill: {skill.name}")
             if platform == 'codex' and old:
                 destination.setdefault('skills', {}).setdefault('config', []).append(
                     {'path': str(Path.home() / '.agents' / 'skills' / old.name / 'SKILL.md'), 'enabled': False})
             if not skill.enabled:
                 continue
-            skill_dir = root / ('.agents' if platform == 'codex' else '.claude') / 'skills' / skill.name
+            skill_dir = root / {'codex': '.agents', 'claude': '.claude', 'kimi': '.kimi-code'}[platform] / 'skills' / skill.name
             if platform == 'codex':
-                plan.files[skill_dir / 'SKILL.md'] = adapters.normalized_skill_text(skill.path / 'SKILL.md')
-                for item in skill.path.iterdir():
-                    if item.name != 'SKILL.md':
-                        plan.links[skill_dir / item.name] = item
+                _project_skill(plan, skill.path, skill_dir, adapters.normalized_skill_text(skill.path / 'SKILL.md'))
+            elif platform == 'kimi':
+                _project_skill(plan, skill.path, skill_dir, kimi_adapter.render_kimi_skill(skill.path / 'SKILL.md'))
             else:
                 plan.links[skill_dir] = skill.path
             plan.requirements[skill.source] = skill.requirements
@@ -209,6 +310,9 @@ def build_plan(
                 path = root / '.codex' / 'agents' / f'{agent.name}.toml'
                 plan.files[path] = agent.path.read_text() if agent.path.suffix == '.toml' else adapters.render_codex_agent(agent.path)
                 destination.setdefault('agents', {})[agent.name] = {'description': agent.description, 'config_file': str(path)}
+            elif platform == 'kimi':
+                path = root / '.kimi-code' / 'agents' / f'{agent.name}.md'
+                plan.files[path] = kimi_adapter.render_kimi_agent(agent.path, skill_names=kimi_skill_names)
             else:
                 path = root / '.claude' / 'agents' / f'{agent.name}.md'
                 plan.files[path] = agent.path.read_text() if agent.path.suffix == '.md' else adapters.render_claude_agent(agent.path)
@@ -218,6 +322,9 @@ def build_plan(
             raise ValueError("Проектное переопределение глобальных hooks не поддерживается платформой")
         for hook in _checked(config.load_hooks(platform, context)):
             if hook['path'] not in context.project_keys.get('hooks', set()):
+                continue
+            if platform == 'kimi':
+                plan.warnings.append(f"Kimi загружает hook {hook['path']} только на уровне пользователя")
                 continue
             source = Path(hook['path'])
             if not source.is_file():
@@ -232,11 +339,18 @@ def build_plan(
         if not skip_seed:
             marketplace_name = 'start-project-' + hashlib.sha256(str(root).encode()).hexdigest()[:12]
             marketplace_entries = []
-            for plugin in _checked(config._discover_plugins(context)):
+            for plugin in project_plugins:
                 if plugin.source not in context.project_keys.get('plugins', set()) or not adapters.supports(plugin, platform):
                     continue
-                old_plugins = {p.source: p for p in _checked(config._discover_plugins(global_context))}
-                old = old_plugins.get(plugin.source)
+                old = global_plugins.get(plugin.source)
+                if platform == 'kimi':
+                    if old and old.enabled and adapters.supports(old, 'kimi'):
+                        if plugin != old:
+                            raise ValueError(f'Kimi не поддерживает проектное переопределение глобального плагина: {plugin.plugin}')
+                    elif plugin.enabled:
+                        _project_kimi_plugin(plan, plugin, kimi_skill_names)
+                        plan.requirements[plugin.source] = plugin.requirements
+                    continue
                 section = 'plugins' if platform == 'codex' else 'enabledPlugins'
                 old_ref = f'{plugin.plugin}@personal' if platform == 'codex' else plugin.ref
                 destination.setdefault(section, {})
@@ -288,10 +402,12 @@ def build_plan(
                for left in generated_keys for right in _leaves(raw)):
             raise ValueError(f"Конфликт общего каталога и настроек {platform}")
         destination.update(config._merge_tables(destination, raw))
+        if platform == 'kimi' and not skip_settings and destination:
+            plan.documents[root / '.kimi-code/local.toml'] = destination
     if 'codex' in platforms:
         plan.documents[root / '.codex/config.toml'] = codex
     if 'claude' in platforms and not skip_settings:
-        plan.documents[root / '.claude/settings.local.json'] = claude
+        plan.documents[root / '.claude/settings.local.json'] = claude_settings
     for source, requirements in plan.requirements.items():
         if requirements and requirements != trusted_requirements.get(source):
             raise ValueError(f"Проектные shell requirements нужно установить вручную: {source}")
@@ -300,18 +416,27 @@ def build_plan(
 
 
 def _owner(path: Path, root: Path) -> str:
-    if path == claudejson.CLAUDE_JSON:
+    if path == claude.CLAUDE_JSON:
         return 'claude'
     relative = str(path.relative_to(root))
+    if relative.startswith('.kimi-code/'):
+        return 'kimi'
     return 'claude' if relative.startswith(('.claude/', '.start/claude-')) else 'codex'
 
 
-def _active(path: Path, platform: str, plan: ProjectPlan) -> bool:
+def _active(path: Path, entry: dict, plan: ProjectPlan) -> bool:
+    platform = entry['platform']
     if platform not in plan.platforms:
         return False
     if plan.skip_settings and platform == 'claude' and path in {
-        claudejson.CLAUDE_JSON, plan.root / '.claude/settings.local.json'
+        claude.CLAUDE_JSON, plan.root / '.claude/settings.local.json'
     }:
+        return False
+    if plan.skip_settings and platform == 'kimi' and path in {
+        plan.root / '.kimi-code/mcp.json', plan.root / '.kimi-code/local.toml'
+    }:
+        return False
+    if plan.skip_seed and entry.get('plugin'):
         return False
     if plan.skip_seed and path.is_relative_to(plan.root) and str(path.relative_to(plan.root)).startswith(
         ('.start/codex-plugins/', '.start/claude-marketplace/', '.agents/plugins/')
@@ -323,8 +448,12 @@ def _active(path: Path, platform: str, plan: ProjectPlan) -> bool:
 def _records(path: Path, records: list[dict], plan: ProjectPlan) -> tuple[list[dict], list[dict]]:
     active, preserved = [], []
     for entry in records:
-        plugin_setting = entry['path'][0] in {'plugins', 'enabledPlugins', 'extraKnownMarketplaces'}
+        plugin_setting = entry.get('plugin') or entry['path'][0] in {'plugins', 'enabledPlugins', 'extraKnownMarketplaces'}
         (preserved if plan.skip_seed and plugin_setting else active).append(entry)
+    if preserved and path == plan.root / '.kimi-code/mcp.json':
+        desired = plan.documents.get(path, {}).get('mcpServers', {})
+        if any(entry['path'][1] in desired for entry in preserved):
+            raise ValueError('Имя проектного MCP занято сохранённым плагином Kimi')
     return active, preserved
 
 
@@ -350,11 +479,11 @@ def validate_plan(plan: ProjectPlan) -> None:
         raise ValueError('Sidecar не может быть symlink')
     paths = set(plan.documents) | set(plan.files) | set(plan.links) | {path for _, path in plan.bundles}
     paths.update(Path(path) for path, entry in previous.get('documents', {}).items()
-                 if _active(Path(path), entry['platform'], plan))
+                 if _active(Path(path), entry, plan))
     paths.update(Path(path) for path, entry in previous.get('files', {}).items()
-                 if _active(Path(path), entry['platform'], plan))
+                 if _active(Path(path), entry, plan))
     for path in paths | {plan.root / '.start/managed.json'}:
-        if path != claudejson.CLAUDE_JSON:
+        if path != claude.CLAUDE_JSON:
             if not path.is_relative_to(plan.root):
                 raise ValueError(f"Назначение за пределами проекта: {path}")
             for parent in path.parents:
@@ -372,6 +501,8 @@ def validate_plan(plan: ProjectPlan) -> None:
             _reconcile(_read(path), plan.documents.get(path, {}), active)
         elif path != plan.root / '.start/managed.json' and (path.exists() or path.is_symlink()):
             entry = previous.get('files', {}).get(str(path))
+            if plan.skip_seed and entry and entry.get('plugin') and path not in plan.plugin_files:
+                raise ValueError(f'Путь занят сохранённым плагином Kimi: {path}')
             if not entry or entry['digest'] != _digest(path):
                 raise ValueError(f"Файл назначения не принадлежит start или изменён: {path}")
 
@@ -394,15 +525,21 @@ def apply_plan(plan: ProjectPlan, *, dry_run: bool = False, force: bool = False)
         files = deepcopy(previous.get('files', {}))
         desired = dict(plan.documents)
         for path, entry in documents.items():
-            if _active(Path(path), entry['platform'], plan):
+            if _active(Path(path), entry, plan):
                 desired.setdefault(Path(path), {})
         writes = {}
         for path, fragment in desired.items():
             active, preserved = _records(path, documents.get(str(path), {}).get('keys', []), plan)
             data, records = _reconcile(_read(path), fragment, active)
+            if path == plan.root / '.kimi-code/mcp.json':
+                for record in records:
+                    if record['path'][1] in plan.plugin_servers:
+                        record['plugin'] = True
             writes[path] = data
             documents[str(path)] = {'platform': _owner(path, plan.root), 'keys': records + preserved}
         print(f'Проект: {plan.root}')
+        for warning in plan.warnings:
+            print(f'  ! {warning}')
         for path in sorted(set(writes) | set(plan.files) | set(plan.links)):
             print(f"  {'[dry-run] ' if dry_run else ''}{path}")
         if dry_run:
@@ -434,7 +571,7 @@ def apply_plan(plan: ProjectPlan, *, dry_run: bool = False, force: bool = False)
             adapters.codex_plugin(plugin, destination=destination)
             files[str(destination)] = {'platform': 'codex', 'digest': _digest(destination)}
         for path, entry in list(files.items()):
-            if _active(Path(path), entry['platform'], plan) and Path(path) not in plan.files and Path(path) not in plan.links and Path(path) not in {dest for _, dest in plan.bundles}:
+            if _active(Path(path), entry, plan) and Path(path) not in plan.files and Path(path) not in plan.links and Path(path) not in {dest for _, dest in plan.bundles}:
                 if Path(path).is_dir() and not Path(path).is_symlink():
                     shutil.rmtree(path)
                 else:
@@ -444,12 +581,16 @@ def apply_plan(plan: ProjectPlan, *, dry_run: bool = False, force: bool = False)
             if not path.is_file() or path.read_text() != content:
                 _atomic_write(path, content)
             files[str(path)] = {'platform': _owner(path, plan.root), 'digest': _digest(path)}
+            if path in plan.plugin_files:
+                files[str(path)]['plugin'] = True
         for path, source in plan.links.items():
             if not path.is_symlink() or path.readlink() != source:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.unlink(missing_ok=True)
                 path.symlink_to(source, target_is_directory=source.is_dir())
             files[str(path)] = {'platform': _owner(path, plan.root), 'digest': _digest(path)}
+            if path in plan.plugin_files:
+                files[str(path)]['plugin'] = True
         for path, data in writes.items():
             if not data == _read(path):
                 _atomic_write(path, tomlkit.dumps(data) if path.suffix == '.toml' else json.dumps(data, ensure_ascii=False, indent=2) + '\n')

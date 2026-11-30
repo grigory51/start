@@ -18,7 +18,6 @@ from pathlib import Path
 
 from . import adapters, config
 from . import plugins
-from . import settings
 from .config import REPO_DIR
 
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_HOME", Path.home() / ".claude"))
@@ -188,12 +187,13 @@ def run_install(*, dry_run: bool = False, force: bool = False, quiet: bool = Fal
     (None = оба).
     """
     from .ai import claude
-    from . import files
+    from . import files, settings
 
     do_claude = only in (None, "ai", "ai:claude")
     do_codex = only in (None, "ai", "ai:codex")
+    do_kimi = only in (None, "ai", "ai:kimi")
     do_files = only in (None, "files")
-    if do_claude or do_codex:
+    if do_claude or do_codex or do_kimi:
         try:
             config.load_mcp()
         except config.FileValueError as error:
@@ -202,7 +202,7 @@ def run_install(*, dry_run: bool = False, force: bool = False, quiet: bool = Fal
     ctx = Ctx(dry_run, force)
     if not quiet:
         ctx.say(f"Репо:        {REPO_DIR}")
-        ctx.say(f"Назначение:  {CLAUDE_DIR}  |  ~/.codex + ~/.agents  |  $HOME")
+        ctx.say(f"Назначение:  {CLAUDE_DIR}  |  ~/.codex + ~/.agents  |  Kimi Code  |  $HOME")
         if ctx.dry_run:
             ctx.say("(dry-run: изменения не применяются)")
         ctx.say()
@@ -222,6 +222,13 @@ def run_install(*, dry_run: bool = False, force: bool = False, quiet: bool = Fal
         ctx.say("  ! `codex` не найден в PATH — backend Codex пропущен без валидации.")
         ctx.say()
         do_codex = False
+
+    if do_kimi and not adapters.platform_available("kimi"):
+        _section(ctx, "Kimi")
+        ctx.say("  ! Kimi Code не найден в PATH или в каталоге клиента.")
+        if only == "ai:kimi":
+            ctx.errors += 1
+        do_kimi = False
 
     if do_claude:
         _section(ctx, "Claude")
@@ -252,6 +259,12 @@ def run_install(*, dry_run: bool = False, force: bool = False, quiet: bool = Fal
         _section(ctx, "Codex")
         codex.install_codex(ctx)
 
+    if do_kimi:
+        from .ai import kimi
+
+        _section(ctx, "Kimi")
+        kimi.install_kimi(ctx, skip_seed=skip_seed, skip_settings=skip_settings)
+
     if do_files:
         _section(ctx, "Files")
         files.install_files(ctx)
@@ -261,10 +274,12 @@ def run_install(*, dry_run: bool = False, force: bool = False, quiet: bool = Fal
             ctx.say(f"Готово с предупреждениями: {ctx.errors}.")
         else:
             ctx.say("Готово.")
-        if do_claude or do_codex:
+        if do_claude or do_codex or do_kimi:
             ctx.say()
             if do_claude:
                 ctx.say("Claude: claude --agent architect  |  /agents  |  /plugin")
             if do_codex:
                 ctx.say("Codex:  codex  |  /statusline  |  codex plugin list")
+            if do_kimi:
+                ctx.say("Kimi:   /reload  |  /plugins  |  /mcp")
     return ctx.errors

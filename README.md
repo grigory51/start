@@ -6,7 +6,7 @@
 Проект управляет тремя областями:
 
 - **AI** — общие инструкции, agents, skills, plugins, MCP, hooks и statusline для
-  Claude Code и OpenAI Codex;
+  Claude Code, OpenAI Codex и Kimi Code;
 - **Files** — dotfiles и профили приложений в `$HOME`;
 - **Commands** — локальные служебные и provisioning-скрипты, запускаемые вручную
   из TUI.
@@ -16,7 +16,7 @@
 Версионный [config.toml](config.toml) описывает весь каталог. Машино-локальные
 переключатели хранятся в gitignored `config.local.toml`.
 
-AI-компонент регистрируется один раз в `[ai]`. Claude и Codex получают свои
+AI-компонент регистрируется один раз в `[ai]`. Клиенты получают свои
 представления из одного source: нативный формат сохраняется, а совместимая копия
 строится только при необходимости. Поэтому agents, skills и plugins не нужно
 поддерживать отдельно для каждого клиента.
@@ -45,9 +45,10 @@ make up
 | Команда | Назначение |
 |---|---|
 | `make up` | синхронизировать AI и Files |
-| `make ai` | синхронизировать Claude и Codex |
+| `make ai` | синхронизировать установленные AI-клиенты |
 | `make ai:claude` | синхронизировать только Claude |
 | `make ai:codex` | синхронизировать только Codex |
+| `make ai:kimi` | синхронизировать только Kimi Code |
 | `make files` | разложить только dotfiles |
 | `make manage` | открыть TUI для AI, Files и Commands |
 
@@ -70,8 +71,13 @@ make ai:codex -- --force
 - plugins из pinned git submodules в `contrib/`;
 - MCP-серверы, hooks и statusline.
 
-По умолчанию компонент поддерживает обе платформы. Для platform-specific source
-используется `platforms = ["claude"]` или `platforms = ["codex"]`.
+Общие компоненты по умолчанию доступны всем трём клиентам. Поле `platforms`
+ограничивает список клиентов, например `platforms = ["codex", "kimi"]`.
+
+Для Kimi Code используется каталог `$KIMI_CODE_HOME` (по умолчанию `~/.kimi-code`).
+`make ai:kimi` устанавливает общие инструкции, skills, агентов и плагины, обновляет
+`mcp.json`, хуки в `config.toml` и строку состояния в `tui.toml`. В открытом
+клиенте выполните `/reload`; список плагинов доступен через `/plugins`.
 
 Зависимости скиллов задаются в `[[ai.skills.requirements]]`: `check` проверяет
 наличие, `hint` объясняет ручную установку, необязательный `install` выполняет
@@ -187,7 +193,7 @@ events = ["SessionStart"]
 
 `[local.ai.*]` применяется последним и требует существующего источника. Для skills
 и agents задаётся список имён, для MCP, plugins и hooks — `true`/`false`.
-`platforms = ["codex"]` или `["claude"]` ограничивает компонент одной платформой.
+Список `platforms` ограничивает компонент выбранными клиентами.
 Нативные параметры задаются отдельно:
 
 ```toml
@@ -205,8 +211,10 @@ Codex; `--only files` пропускает проектный AI-слой. `--dr
 без установки.
 
 Codex получает `.codex/config.toml`, Claude — `.claude/settings.local.json` и
-проектную запись MCP в `~/.claude.json`. Skills, agents, hooks и плагины размещаются
-в нативных проектных каталогах. Созданные локальные файлы исключаются через Git
+проектную запись MCP в `~/.claude.json`. Для Kimi проектные MCP попадают в
+`.kimi-code/mcp.json`, локальные настройки — в `.kimi-code/local.toml`, а скиллы
+и агенты — в `.kimi-code/skills` и `.kimi-code/agents`. Реестр плагинов и хуки
+Kimi действуют на уровне пользователя. Созданные локальные файлы исключаются через Git
 exclude; отслеживаемый файл назначения вызывает ошибку. Sidecar хранит владение
 ключами и файлами: удаление записи из `start.toml` снимает соответствующее
 управление, сохраняя чужие настройки.
@@ -268,12 +276,13 @@ dotfiles/   файлы и профили для пользовательског
 scripts/    launcher, provisioning и служебные scripts
 contrib/    pinned внешние plugins и skills
 cli/        менеджер, platform adapters и TUI
+tests/      тесты с той же структурой каталогов, что и исходники
 ```
 
 ## Проверка
 
 ```bash
-uv run python -m unittest discover -s tests -v
+uv run python -m unittest discover -s tests -t . -v
 uv run start completion --check
 make ai -- --dry-run
 ```

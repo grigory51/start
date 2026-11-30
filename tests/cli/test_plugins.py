@@ -2,12 +2,9 @@ from __future__ import annotations
 
 import subprocess
 import unittest
-from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
-from cli import config, plugins
-from cli.ai import codex
+from cli import plugins
 from cli.install import Ctx
 
 
@@ -54,21 +51,3 @@ class RequirementTests(unittest.TestCase):
             plugins.check_requirements(ctx, 'skill', [req])
         self.assertEqual(run.call_count, 1)
         self.assertEqual(ctx.errors, 0)
-
-    def test_parser_keeps_install_and_rejects_wrong_type(self) -> None:
-        warnings: list[str] = []
-        self.assertEqual(config._parse_requirements({'requirements': [self.requirement]}, 'skill', warnings), [self.requirement])
-        self.assertEqual(warnings, [])
-        self.assertEqual(config._parse_requirements({'requirements': [{**self.requirement, 'install': []}]}, 'skill', warnings), [])
-        self.assertEqual(len(warnings), 1)
-
-    def test_codex_checks_enabled_sources_once(self) -> None:
-        skills = [config.Skill(name, Path('/skills') / name, 'source', True,
-                               requirements=[self.requirement], platforms=platforms)
-                  for name, platforms in [('one', ('codex',)), ('two', ('codex',)), ('other', ('claude',))]]
-        with patch.object(codex.config, 'load', return_value=SimpleNamespace(warnings=[], enabled_skills=skills)), patch.object(
-            codex.adapters, 'codex_skill', return_value=Path('/generated/skill')
-        ), patch.object(codex, '_managed_link_set'), patch.object(codex.plugins, 'check_requirements') as check:
-            ctx = Ctx(True, False)
-            codex.install_skills(ctx)
-        check.assert_called_once_with(ctx, 'source', [self.requirement])

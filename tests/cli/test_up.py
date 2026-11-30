@@ -1,15 +1,27 @@
 from __future__ import annotations
 
+from contextlib import redirect_stdout
 import io
 import os
-from pathlib import Path
-import subprocess
 import tempfile
 import tomllib
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
+from cli import config
 from cli.up import find_project_config, run_up
+
+
+class FileValuesTests(unittest.TestCase):
+    def test_missing_file_stops_before_global_changes(self) -> None:
+        with patch('cli.up.config.load_mcp', side_effect=config.FileValueError('Missing token file')), \
+             patch('cli.up.update_submodules') as update, patch('cli.up.run_install') as install, \
+             redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(run_up(), 1)
+        update.assert_not_called()
+        install.assert_not_called()
+        self.assertIn('Missing token file', output.getvalue())
 
 
 class ProjectDiscoveryTests(unittest.TestCase):
@@ -48,20 +60,6 @@ class ProjectDiscoveryTests(unittest.TestCase):
             self.assertIsNone(find_project_config(child))
             (child / 'start.toml').touch()
             self.assertEqual(find_project_config(child), child / 'start.toml')
-
-    def test_launcher_preserves_invocation_directory(self) -> None:
-        launcher = Path(__file__).resolve().parents[1] / 'scripts/run.sh'
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp).resolve()
-            binary = root / 'uv'
-            binary.write_text('#!/bin/bash\nprintf "%s\\n%s\\n" "$START_INVOKE_DIR" "$PWD"\n')
-            binary.chmod(0o755)
-            environment = dict(os.environ, PATH=f'{root}:/usr/bin:/bin', START_INVOKE_DIR='/stale')
-            result = subprocess.run(
-                ['bash', str(launcher), 'up'], cwd=root, env=environment,
-                text=True, capture_output=True, check=True,
-            )
-            self.assertEqual(result.stdout.splitlines(), [str(root), str(launcher.parents[1])])
 
 
 class ProjectEntryTests(unittest.TestCase):

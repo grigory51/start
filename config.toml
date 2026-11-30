@@ -1,6 +1,6 @@
 # config.toml — start: переносимый сетап машины. Домены разведены в самой
 # структуре TOML (не только баннерами):
-#   • [ai]      — единый каталог для Claude Code и Codex;
+#   • [ai]      — единый каталог для Claude Code, Codex и Kimi Code;
 #   • [files]   ($HOME)     — dotfiles ([[files.dotfiles]]).
 # Секции AI вложены в [ai] ([[ai.skills]], [[ai.agents]], [[ai.plugins]],
 # [[ai.mcp]], [[ai.hooks]], [ai.statusline], [ai.platforms]);
@@ -20,7 +20,7 @@
 
 
 # ═══════════════════════════════ AI ════════════════════════════════
-# Один каталог; backend-ы раскладывают его в Claude Code и Codex.
+# Один каталог; backend-ы раскладывают его в Claude Code, Codex и Kimi Code.
 
 # --- Скилы --------------------------------------------------------------------
 #
@@ -87,6 +87,10 @@ enabled = ["threejs-debug-profiler", "threejs-game-ui-designer"]
 
 [[ai.skills]]
 path = "contrib/swiftdata-agent-skill"
+enabled = []
+
+[[ai.skills]]
+path = "contrib/openai-plugins/plugins/build-ios-apps/skills"
 enabled = []
 
 [[ai.skills]]
@@ -199,7 +203,7 @@ enabled = true
 [[ai.plugins]]
 path = "contrib/openai-plugins/plugins/game-studio"
 enabled = true
-platforms = ["codex"]
+platforms = ["codex", "kimi"]
 
 [[ai.plugins]]
 path = "contrib/apple-bento-grid"
@@ -208,7 +212,7 @@ enabled = false
 [[ai.plugins]]
 path = "contrib/openai-plugins/plugins/build-ios-apps"
 enabled = false
-platforms = ["codex"]
+platforms = ["codex", "kimi"]
 
 [[ai.plugins]]
 path = "contrib/swiftui-agent-skill"
@@ -271,17 +275,26 @@ args = ["@playwright/mcp@latest", "--headless"]
 [[ai.mcp]]
 name = "figma"
 enabled = true
-platforms = ["codex"]
+platforms = ["codex", "kimi"]
 [ai.mcp.server]
 url = "https://mcp.figma.com/mcp"
 oauth_resource = "https://mcp.figma.com/mcp"
 
 [[ai.mcp]]
 name = "patch"
-enabled = true
+enabled = false
 [ai.mcp.server]
 command = "npx"
 args = ["--yes", "@patchgg/cli@1.1.0", "mcp"]
+
+[[ai.mcp]]
+name = "xcodebuildmcp"
+enabled = false
+[ai.mcp.server]
+command = "npx"
+args = ["-y", "xcodebuildmcp@latest", "mcp"]
+[ai.mcp.server.env]
+XCODEBUILDMCP_ENABLED_WORKFLOWS = "simulator,ui-automation,debugging,logging"
 
 # --- Env (переменные окружения в ~/.claude/settings.json) ---------------------
 #
@@ -339,6 +352,9 @@ command = "node ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/statusline.mjs"
 items = ["model-with-reasoning", "current-dir", "git-branch", "context-remaining", "five-hour-limit", "weekly-limit", "fast-mode"]
 use_colors = true
 
+[ai.statusline.kimi]
+items = ["mode", "model", "cwd", "git", "tasks"]
+
 
 # ══════════════════════════════ FILES ══════════════════════════════
 # Домен $HOME: общий сетап машины, не про Claude Code.
@@ -361,7 +377,7 @@ use_colors = true
 # Файлы хранить в dotfiles/ (без ведущей точки — точка в target).
 [[ai.hooks]]
 path = "ai/hooks/notify.sh"
-events = { claude = ["Stop", "Notification"], codex = ["Stop"] }
+events = { claude = ["Stop", "Notification"], codex = ["Stop"], kimi = ["Stop", "Notification"] }
 
 [[ai.hooks]]
 path = "ai/hooks/focus-track.sh"

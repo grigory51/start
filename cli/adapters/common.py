@@ -14,7 +14,7 @@ from .. import config
 from ..frontmatter import read_frontmatter
 
 
-PLATFORMS = ("claude", "codex")
+PLATFORMS = config.PLATFORMS
 
 
 class AdapterError(RuntimeError):
@@ -26,7 +26,20 @@ def data_dir() -> Path:
     return Path(root) / "start" if root else Path.home() / ".local" / "share" / "start"
 
 
+def kimi_home() -> Path:
+    return Path(os.environ.get("KIMI_CODE_HOME") or Path.home() / ".kimi-code").expanduser()
+
+
+def kimi_executable() -> str | None:
+    executable = shutil.which("kimi")
+    if executable:
+        return executable
+    return shutil.which(str(kimi_home() / "bin" / "kimi"))
+
+
 def platform_available(platform: str) -> bool:
+    if platform == "kimi":
+        return kimi_executable() is not None
     return shutil.which(platform) is not None
 
 
@@ -83,6 +96,15 @@ def _source_metadata(source: Path) -> tuple[dict[str, object], str]:
         return read_frontmatter(source)
     except YAMLError as error:
         raise AdapterError(f"{source}: ошибка YAML в frontmatter: {error}") from error
+
+
+def global_instructions(repo: Path) -> str:
+    text = (repo / "ai" / "instructions" / "global.md").read_text().rstrip()
+    rules_source = repo / "ai" / "rules" / "my-principles.md"
+    if rules_source.is_file():
+        _, rules = _source_metadata(rules_source)
+        text += "\n\n" + rules.rstrip()
+    return text + "\n"
 
 
 def _matching_plugin_refs(
@@ -144,6 +166,9 @@ def agent_skill_warnings(
         source_root = plugin.platform_paths.get(platform)
         source_platform = platform
         skill_platform_supported = supports(plugin, platform)
+        if platform == "kimi" and source_root is None:
+            source_platform = "claude" if "claude" in plugin.platform_paths else "codex"
+            source_root = plugin.platform_paths.get(source_platform)
         if platform == "codex" and source_root is None:
             source_root = plugin.platform_paths.get("claude")
             source_platform = "claude"
@@ -238,7 +263,7 @@ def agent_skill_warnings(
 
 
 def _plugin_manifest(plugin_root: Path, platform: str) -> dict:
-    return config._json_object(plugin_root / f".{platform}-plugin" / "plugin.json")
+    return config._json_object(config.plugin_manifest_path(plugin_root, platform))
 
 
 def _skill_roots(
@@ -252,6 +277,8 @@ def _skill_roots(
         candidates.append((plugin_root / raw).resolve())
     elif isinstance(raw, list):
         candidates.extend((plugin_root / str(item)).resolve() for item in raw)
+    elif platform == "kimi" and (plugin_root / "SKILL.md").is_file():
+        candidates.append(plugin_root)
     elif (plugin_root / "skills").is_dir():
         candidates.append(plugin_root / "skills")
 

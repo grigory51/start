@@ -25,12 +25,14 @@ class CliTests(unittest.TestCase):
         manage.assert_not_called()
 
     def test_up_keeps_its_handler_and_flags(self) -> None:
-        with patch('sys.argv', ['start', 'up', '--only', 'ai:codex', '--dry-run']), \
-             patch('cli.__main__.run_up', return_value=0) as up, patch('cli.manage.run_manage') as manage:
-            self.assertEqual(main(), 0)
-        self.assertTrue(up.call_args.kwargs['dry_run'])
-        self.assertEqual(up.call_args.kwargs['only'], 'ai:codex')
-        manage.assert_not_called()
+        for platform in ('codex', 'kimi'):
+            target = f'ai:{platform}'
+            with self.subTest(target=target), patch('sys.argv', ['start', 'up', '--only', target, '--dry-run']), \
+                 patch('cli.__main__.run_up', return_value=0) as up, patch('cli.manage.run_manage') as manage:
+                self.assertEqual(main(), 0)
+                self.assertTrue(up.call_args.kwargs['dry_run'])
+                self.assertEqual(up.call_args.kwargs['only'], target)
+                manage.assert_not_called()
 
     def test_old_manage_layer_is_removed(self) -> None:
         for command in ('manage', 'm', 'skills', 'mcp'):

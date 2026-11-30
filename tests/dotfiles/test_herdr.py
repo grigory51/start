@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-HERDR = Path(__file__).resolve().parents[1] / "dotfiles" / "herdr"
+HERDR = Path(__file__).resolve().parents[2] / "dotfiles" / "herdr"
 
 
 class HerdrTests(unittest.TestCase):

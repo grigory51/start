@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import claude, codex
+from . import claude, codex, kimi
 from .claude import claude_agent, claude_plugin, render_claude_agent
 from .codex import (
     codex_agent,
@@ -35,5 +35,5 @@ __all__ = [
 
 
 def materialize_agent(source: Path, platform: str, name: str | None = None) -> Path:
-    adapter = codex if platform == "codex" else claude
+    adapter = {"claude": claude, "codex": codex, "kimi": kimi}[platform]
     return adapter.materialize_agent(source, name)

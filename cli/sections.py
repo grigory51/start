@@ -19,5 +19,5 @@ M_TARGETS: dict[str, tuple[str, str | None]] = {
 }
 
 # Совместимость старых адресов; в автодополнении показываем основные имена.
-M_ALIASES = {"scripts": "commands", "ai:claude": "status", "ai:codex": "status"}
+M_ALIASES = {"scripts": "commands", "ai:claude": "status", "ai:codex": "status", "ai:kimi": "status"}
 M_TARGETS.update({alias: M_TARGETS[target] for alias, target in M_ALIASES.items()})

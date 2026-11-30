@@ -45,7 +45,7 @@ def run_up(*, dry_run: bool = False, force: bool = False, quiet: bool = False,
 
     skip_submodules: пропустить git-шаг. skip_seed/skip_settings: пропустить сборку
     плагинов / merge settings (для быстрого toggle loose-скилов из UI). only:
-    "ai" | "ai:claude" | "ai:codex" | "files" — ограничить синхронизацию;
+    "ai" | "ai:claude" | "ai:codex" | "ai:kimi" | "files" — ограничить синхронизацию;
     git-шаг не нужен (dotfiles в репо, не в сабмодулях).
     """
     project_plan = None

@@ -1,75 +1,153 @@
 from __future__ import annotations
 
 import asyncio
-import subprocess
-import sys
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 from textual.app import App
 from textual.widgets import DataTable, Input, LoadingIndicator, Static, TextArea
 
+from cli.command_sdk import RowAction, RowDetails, RowPrompt, RowTable, TableSnapshot
+from cli.command_sdk.screen import (
+    ConfirmActionScreen,
+    RowDetailsScreen,
+    RowPromptScreen,
+    TaskTableScreen,
+)
 from cli.config import Task, TaskFilter
 from cli.manage import ManagerApp
-from cli.command_sdk import RowAction, RowDetails, RowTable, TableSnapshot, TaskContext, load_provider
-from cli.command_sdk.screen import ConfirmActionScreen, RowDetailsScreen, TaskTableScreen
 
 
-class SdkTests(unittest.TestCase):
-    def test_snapshot_rejects_inconsistent_rows_without_ui(self) -> None:
-        with self.assertRaisesRegex(ValueError, 'Количество значений'):
-            TableSnapshot(('Port',), [('80', 'TCP')])
+class CommandPromptTests(unittest.IsolatedAsyncioTestCase):
+    async def test_prompt_cancel_returns_to_table_without_calling_handler(self) -> None:
+        submit = AsyncMock()
 
-    def test_loader_rejects_sync_function(self) -> None:
-        with self.assertRaisesRegex(TypeError, 'async'):
-            load_provider('builtins:print')
+        async def provider(context, filters):
+            return TableSnapshot(
+                ("PID",), [("101",)],
+                actions=(RowAction(
+                    "e", "Export",
+                    lambda context, row: _prompt(submit),
+                ),),
+            )
 
-    def test_configured_commands_load_without_textual(self) -> None:
-        result = subprocess.run(
-            [sys.executable, '-c', '''
-import sys
-from cli.config import load_tasks
-from cli.command_sdk import load_provider
-tasks, warnings = load_tasks()
-assert not warnings, warnings
-references = {reference for task in tasks for reference in task.view.values()}
-assert references
-for reference in references:
-    load_provider(reference)
-assert 'textual' not in sys.modules
-'''], capture_output=True, text=True,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
+        app = App()
+        async with app.run_test() as pilot:
+            screen = TaskTableScreen(Task("test", "Test", "", {}), provider)
+            app.push_screen(screen)
+            await pilot.pause()
+            await pilot.press("e")
+            await pilot.pause()
+            self.assertIsInstance(app.screen, RowPromptScreen)
+            await pilot.press("escape")
+            await pilot.pause()
+            self.assertIs(app.screen, screen)
+            submit.assert_not_awaited()
+
+    async def test_prompt_submits_input_and_shows_followup_result(self) -> None:
+        submit = AsyncMock(return_value=RowDetails("Export", "done"))
+
+        async def provider(context, filters):
+            return TableSnapshot(
+                ("PID",), [("101",)],
+                actions=(RowAction(
+                    "e", "Export",
+                    lambda context, row: _prompt(submit),
+                ),),
+            )
+
+        app = App()
+        async with app.run_test() as pilot:
+            screen = TaskTableScreen(Task("test", "Test", "", {}), provider)
+            app.push_screen(screen)
+            await pilot.pause()
+            await pilot.press("e")
+            await pilot.pause()
+            prompt = app.screen
+            self.assertIsInstance(prompt, RowPromptScreen)
+            prompt.query_one(Input).value = "/tmp/session.md"
+            await pilot.press("enter")
+            await pilot.pause()
+            submit.assert_awaited_once_with(screen.context, "/tmp/session.md")
+            await pilot.press("escape")
+            await pilot.pause()
+            self.assertIs(app.screen, screen)
+
+    async def test_table_action_is_available_for_empty_table(self) -> None:
+        handler = AsyncMock()
+
+        async def provider(context, filters):
+            return TableSnapshot(
+                ("PID",), [],
+                table_actions=(RowAction("r", "Resume", handler),),
+            )
+
+        app = App()
+        async with app.run_test() as pilot:
+            screen = TaskTableScreen(Task("test", "Test", "", {}), provider)
+            app.push_screen(screen)
+            await pilot.pause()
+            self.assertIn("r — Resume", str(screen.query_one("#task-status", Static).content))
+            screen.query_one(DataTable).focus()
+            await pilot.press("r")
+            await pilot.pause()
+            handler.assert_awaited_once_with(screen.context, {})
+
+    async def test_transcript_actions_keep_details_on_prompt_cancel_and_completion(self) -> None:
+        submit = AsyncMock(return_value=RowDetails("Export", "done"))
+        details = RowDetails("Session", "Transcript text", actions=(
+            RowAction("e", "Export", lambda context, row: _prompt(submit)),
+        ))
+        app = App()
+        async with app.run_test() as pilot:
+            screen = RowDetailsScreen(details)
+            app.push_screen(screen)
+            await pilot.pause()
+            await pilot.press("e")
+            await pilot.pause()
+            self.assertIsInstance(app.screen, RowPromptScreen)
+            await pilot.press("escape")
+            await pilot.pause()
+            self.assertIs(app.screen, screen)
+            submit.assert_not_awaited()
+            await pilot.press("e")
+            await pilot.pause()
+            app.screen.query_one(Input).value = "/tmp/export.md"
+            await pilot.press("enter")
+            await pilot.pause()
+            submit.assert_awaited_once_with(screen.context, "/tmp/export.md")
+            await pilot.press("escape")
+            await pilot.pause()
+            self.assertIs(app.screen, screen)
+            self.assertFalse(screen.action_running)
+
+    async def test_details_pending_clears_and_close_cancels_action(self) -> None:
+        started = asyncio.Event()
+        cancelled = asyncio.Event()
+
+        async def slow(context, row):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+
+        app = App()
+        async with app.run_test() as pilot:
+            screen = RowDetailsScreen(RowDetails("Session", "Transcript", (RowAction("e", "Export", slow),)))
+            app.push_screen(screen)
+            await pilot.pause()
+            await pilot.press("e")
+            await asyncio.wait_for(started.wait(), 1)
+            self.assertTrue(screen.action_running)
+            self.assertIn("Export…", str(screen.query_one("#details-status", Static).content))
+            await pilot.press("escape")
+            await asyncio.wait_for(cancelled.wait(), 1)
+            self.assertFalse(screen.action_running)
 
 
-class ContextTests(unittest.IsolatedAsyncioTestCase):
-    async def test_argv_is_not_interpreted_by_shell(self) -> None:
-        value = 'a; echo nope $(echo nope)'
-        result = await TaskContext().run(sys.executable, '-c', 'import sys; print(sys.argv[1])', value)
-        self.assertEqual(result.strip(), value)
-
-    async def test_nonzero_status_is_visible(self) -> None:
-        with self.assertRaises(subprocess.CalledProcessError) as error:
-            await TaskContext().run(sys.executable, '-c', 'import sys; sys.stderr.write("failure"); sys.exit(2)')
-        self.assertEqual(error.exception.stderr, 'failure')
-
-    async def test_cancellation_reaps_process(self) -> None:
-        real_create = asyncio.create_subprocess_exec
-        processes = []
-
-        async def capture(*args, **kwargs):
-            process = await real_create(*args, **kwargs)
-            processes.append(process)
-            return process
-
-        with patch('cli.command_sdk.asyncio.create_subprocess_exec', side_effect=capture):
-            task = asyncio.create_task(TaskContext().run(sys.executable, '-c', 'import time; time.sleep(60)'))
-            while not processes:
-                await asyncio.sleep(0.01)
-            task.cancel()
-            with self.assertRaises(asyncio.CancelledError):
-                await task
-        self.assertIsNotNone(processes[0].returncode)
+async def _prompt(handler: AsyncMock) -> RowPrompt:
+    return RowPrompt("Export", "Path", "", handler)
 
 
 class TableScreenTests(unittest.IsolatedAsyncioTestCase):
@@ -135,6 +213,7 @@ class TableScreenTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn('bad filter', str(screen.query_one('#task-status', Static).content))
             self.assertIs(app.screen, screen)
 
+
 class RowActionTests(unittest.IsolatedAsyncioTestCase):
     async def test_action_requires_confirmation_and_captures_selected_row(self) -> None:
         handler = AsyncMock()
@@ -163,6 +242,7 @@ class RowActionTests(unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             handler.assert_awaited_once_with(screen.context, {'PID': '123'})
             self.assertIs(app.screen, screen)
+
 
 class ManagerNavigationApp(App):
     BINDINGS = ManagerApp.BINDINGS

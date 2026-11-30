@@ -22,7 +22,8 @@ import json
 import os
 from pathlib import Path
 
-from . import claudejson, config
+from . import config
+from .ai import claude
 from .plugins import SEED_DIR
 
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_HOME", Path.home() / ".claude"))
@@ -74,7 +75,7 @@ def build_fragment(plugins: list[config.Plugin]) -> dict:
     enabledPlugins/extraKnownMarketplaces — по [[plugins]] (включённые true, выключенные
     false; extraKnownMarketplaces по marketplace включённых). env.SEED_DIR на наш .seed.
     hooks — из [[hooks]] (script→events). MCP сюда НЕ входят — user-scope MCP пишутся в
-    ~/.claude.json (см. cli/claudejson.py), т.к. CC не читает mcpServers из settings.json.
+    ~/.claude.json (см. cli/ai/claude.py), т.к. CC не читает mcpServers из settings.json.
     """
     # Только включённые плагины попадают в enabledPlugins. Выключенные НЕ пишем как
     # false: их маркетплейс в seed не собран (build_seed ставит лишь enabled), а CC по
@@ -262,7 +263,7 @@ def merge_into_settings(plugins: list[config.Plugin], *, dry_run: bool = False) 
     new_sidecar["hookCommands"] = new_sigs
 
     # --- user-scope MCP → ~/.claude.json (CC не читает MCP из settings.json) ---
-    mcp_errors, mcp_owned = claudejson.merge_mcp(prev["claudeJsonMcpServers"], dry_run=dry_run)
+    mcp_errors, mcp_owned = claude.merge_mcp(prev["claudeJsonMcpServers"], dry_run=dry_run)
     new_sidecar["claudeJsonMcpServers"] = mcp_owned
 
     # Sidecar мог устареть, даже если в settings нечего менять: напр. CC сам записал
@@ -352,7 +353,7 @@ def remove_managed(*, dry_run: bool = False) -> int:
     print("Settings --remove:")
     for r in removed:
         print(f"  -{r}")
-    claudejson.remove_mcp(mcp_keys, dry_run=dry_run)
+    claude.remove_mcp(mcp_keys, dry_run=dry_run)
     if dry_run:
         print("  [dry-run] не изменено")
         return 0

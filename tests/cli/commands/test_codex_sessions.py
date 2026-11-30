@@ -69,7 +69,7 @@ class CodexSessionsTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, "абсолютным"):
                 export_session(session, "session.md")
             output = root / "export.md"
-            self.assertEqual(export_session(session, str(output)), output)
+            self.assertEqual(export_session(session, str(output)), output.resolve())
             self.assertIn("Hi", output.read_text())
             with self.assertRaisesRegex(ValueError, "существует"):
                 export_session(session, str(output))

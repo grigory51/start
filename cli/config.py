@@ -32,6 +32,7 @@ CONFIG = REPO_DIR / "config.toml"
 # Локальный overlay (gitignore): машино-специфичные переопределения `enabled`.
 # Структура: [local.<section>] <key> = <enabled>. См. _load_local / _effective_*.
 CONFIG_LOCAL = REPO_DIR / "config.local.toml"
+PLATFORMS = ("claude", "codex", "kimi")
 
 
 class FileValueError(ValueError):
@@ -235,10 +236,14 @@ def load_project(path: Path) -> ConfigContext:
         if entries:
             base_ai[section] = list(entries.values())
     platforms = project_ai.get("platforms", {})
-    if not isinstance(platforms, dict) or set(platforms) - {"claude", "codex"}:
-        raise ValueError("ai.platforms поддерживает claude и codex")
+    if not isinstance(platforms, dict) or set(platforms) - set(PLATFORMS):
+        raise ValueError("ai.platforms поддерживает claude, codex и kimi")
     for platform, settings in platforms.items():
-        allowed = {"config", "features", "plugins", "skills"} if platform == "codex" else {"settings"}
+        allowed = {
+            "claude": {"settings"},
+            "codex": {"config", "features", "plugins", "skills"},
+            "kimi": {"config"},
+        }[platform]
         if not isinstance(settings, dict) or set(settings) - allowed:
             raise ValueError(f"Неизвестные настройки ai.platforms.{platform}")
         if any(not isinstance(value, dict) for value in settings.values()):
@@ -268,7 +273,7 @@ class Skill:
     # Необязательный install задаёт установку при up; без него выводится hint. Напр. локальный
     # Skottie-плеер для рендера.
     requirements: list[dict] = field(default_factory=list)
-    platforms: tuple[str, ...] = ("claude", "codex")
+    platforms: tuple[str, ...] = PLATFORMS
 
 
 @dataclass
@@ -278,7 +283,7 @@ class Agent:
     path: Path
     source: str = ""     # path источника из config.toml ([[agents]])
     description: str = ""
-    platforms: tuple[str, ...] = ("claude", "codex")
+    platforms: tuple[str, ...] = PLATFORMS
 
 
 @dataclass
@@ -303,7 +308,7 @@ class Plugin:
     # Состояние для TUI: base — из config.toml; local — из config.local.toml (None = нет).
     enabled_base: bool = True
     enabled_local: bool | None = None
-    platforms: tuple[str, ...] = ("claude", "codex")
+    platforms: tuple[str, ...] = PLATFORMS
     exclude_skills: tuple[str, ...] = ()
     # Native representation(s) available in the source tree. Adapters prefer these
     # and only generate the missing platform representation.
@@ -327,7 +332,7 @@ class McpServer:
     server: dict | None = None  # inline-спека {command,args,env|url,headers}
     enabled_base: bool = True
     enabled_local: bool | None = None
-    platforms: tuple[str, ...] = ("claude", "codex")
+    platforms: tuple[str, ...] = PLATFORMS
     local_only: bool = False
 
 
@@ -433,17 +438,19 @@ def _legacy_schema_warning(doc: dict, warnings: list[str]) -> None:
 
 
 def _platforms(entry: dict, rel: str, warnings: list[str]) -> tuple[str, ...]:
-    """Платформы компонента; по умолчанию строгая поддержка обеих."""
-    raw = entry.get("platforms", ["claude", "codex"])
+    """Компонент без явного фильтра доступен всем клиентам."""
+    if "platforms" not in entry:
+        return PLATFORMS
+    raw = entry["platforms"]
     if isinstance(raw, str):
         raw = [raw]
     if not isinstance(raw, list):
-        warnings.append(f"{rel}: platforms должен быть списком — использую обе платформы")
-        return ("claude", "codex")
+        warnings.append(f"{rel}: platforms должен быть списком — использую все платформы")
+        return PLATFORMS
     out: list[str] = []
     for item in raw:
         platform = str(item).strip().lower()
-        if platform not in ("claude", "codex"):
+        if platform not in PLATFORMS:
             warnings.append(f"{rel}: неизвестная платформа '{platform}' — игнорирую")
             continue
         if platform not in out:
@@ -729,18 +736,26 @@ def _native_plugin_paths(root: Path) -> dict[str, Path]:
         matches = sorted(root.glob(f"*/{marker}")) + sorted(root.glob(f"*/*/{marker}"))
         if matches:
             found[platform] = matches[0].parent.parent
+    if (root / "kimi.plugin.json").is_file() or (root / ".kimi-plugin" / "plugin.json").is_file():
+        found["kimi"] = root
     return found
+
+
+def plugin_manifest_path(root: Path, platform: str) -> Path:
+    if platform == "kimi" and (root / "kimi.plugin.json").is_file():
+        return root / "kimi.plugin.json"
+    return root / f".{platform}-plugin" / "plugin.json"
 
 
 def _plugin_metadata(root: Path, native: dict[str, Path]) -> tuple[str, str, str]:
     """Общая идентичность plugin: marketplace, name, description."""
     mp, name, _ = read_plugin_manifest(root)
     description = ""
-    for platform in ("claude", "codex"):
+    for platform in PLATFORMS:
         plugin_root = native.get(platform)
         if not plugin_root:
             continue
-        manifest = _json_object(plugin_root / f".{platform}-plugin" / "plugin.json")
+        manifest = _json_object(plugin_manifest_path(plugin_root, platform))
         name = name or str(manifest.get("name") or "")
         description = description or str(manifest.get("description") or "")
     return mp or "personal", name, description
@@ -832,6 +847,9 @@ def _discover_plugins(context: ConfigContext | None = None) -> tuple[list[Plugin
             warnings.append(
                 f"дубль плагина '{ref}': {rel} — пропуск (уже взят из {seen[ref].source})")
             continue
+        platforms = _platforms(entry, rel, warnings)
+        if set(native) == {"kimi"}:
+            platforms = tuple(p for p in platforms if p == "kimi")
         seen[ref] = Plugin(
             path=root, source=rel,
             marketplace=mp_name, plugin=plugin_name,
@@ -843,7 +861,7 @@ def _discover_plugins(context: ConfigContext | None = None) -> tuple[list[Plugin
             requirements=_parse_requirements(entry, rel, warnings),
             enabled_base=_bool_enabled(entry),
             enabled_local=(_bool_enabled({"enabled": lsec[rel]}) if rel in lsec else None),
-            platforms=_platforms(entry, rel, warnings),
+            platforms=platforms,
             platform_paths=native,
             exclude_skills=tuple(str(name) for name in entry.get("exclude_skills", [])),
         )
@@ -874,16 +892,16 @@ def load_statusline(platform: str = "claude") -> dict | None:
     platform_sl = sl.get(platform)
     if isinstance(platform_sl, dict):
         sl = platform_sl
-    elif platform == "codex":
+    elif platform != "claude":
         return None
-    if platform == "codex":
+    if platform in ("codex", "kimi"):
         items = sl.get("items")
         if not isinstance(items, list):
             return None
-        return {
-            "items": [str(x) for x in items],
-            "use_colors": bool(sl.get("use_colors", True)),
-        }
+        result = {"items": [str(x) for x in items]}
+        if platform == "codex":
+            result["use_colors"] = bool(sl.get("use_colors", True))
+        return result
     path = (sl.get("path") or "").strip()
     command = (sl.get("command") or "").strip()
     if not path or not command:
@@ -937,7 +955,9 @@ def load_hooks(platform: str, context: ConfigContext | None = None) -> tuple[lis
             continue
         events = entry.get("events")
         if isinstance(events, dict):
-            events = events.get(platform)
+            if platform not in events:
+                continue
+            events = events[platform]
         if not isinstance(events, list):
             warnings.append("[[ai.hooks]] требует path и events")
             continue

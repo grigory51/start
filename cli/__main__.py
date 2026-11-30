@@ -68,7 +68,7 @@ def _cmd_completion(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="start",
-        description="Переносимый сетап машины: единый AI-каталог для Claude/Codex, Files и TUI.",
+        description="Переносимый сетап машины: единый AI-каталог для Claude/Codex/Kimi, Files и TUI.",
     )
     sub = ap.add_subparsers(dest="cmd")
     ap.set_defaults(func=_cmd_manage, section=None)
@@ -82,8 +82,8 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("--no-seed", action="store_true",
                     help="пропустить сборку plugin seed")
     up.add_argument("--no-settings", action="store_true",
-                    help="пропустить merge ~/.claude/settings.json")
-    up.add_argument("--only", choices=["ai", "ai:claude", "ai:codex", "files"], default=None,
+                    help="пропустить синхронизацию настроек")
+    up.add_argument("--only", choices=["ai", "ai:claude", "ai:codex", "ai:kimi", "files"], default=None,
                     help="гонять AI целиком, отдельный backend или files")
     up.set_defaults(func=_cmd_up)
 

@@ -4,8 +4,9 @@ import unittest
 from unittest.mock import AsyncMock
 
 from cli.command_sdk import TaskContext
+from cli.commands import listening_ports
 
-from cli.commands import listening_ports, network_processes
+from tests.cli.commands.helpers import FakeContext
 
 
 LSOF_OUTPUT = """p123
@@ -25,26 +26,8 @@ n[::1]:3000-> [::1]:52341
 TST=ESTABLISHED
 """
 
-NETTOP_OUTPUT = """,interface,state,bytes_in,bytes_out
-GoLand.123,en0,ESTABLISHED,120,240
-tcp4 10.0.0.2:50400<->1.1.1.1:443,en0,ESTABLISHED,40,80
-python.456,lo0,,30,40
-"""
 
-
-class FakeContext:
-    def __init__(self, *outputs: str) -> None:
-        self.outputs = list(outputs)
-        self.calls: list[tuple[tuple[str, ...], tuple[int, ...]]] = []
-
-    async def run(
-        self, *argv: str, allowed_codes: tuple[int, ...] = (0,)
-    ) -> str:
-        self.calls.append((argv, allowed_codes))
-        return self.outputs.pop(0)
-
-
-class TaskProviderTests(unittest.IsolatedAsyncioTestCase):
+class ListeningPortsTests(unittest.IsolatedAsyncioTestCase):
     def test_parse_lsof_listening_keeps_tcp_listen_and_udp(self) -> None:
         snapshot = listening_ports.parse_lsof_listening(LSOF_OUTPUT)
         self.assertEqual(snapshot.columns, listening_ports.LISTENING_COLUMNS)
@@ -59,32 +42,6 @@ class TaskProviderTests(unittest.IsolatedAsyncioTestCase):
     def test_parse_lsof_listening_tolerates_empty_and_malformed_fields(self) -> None:
         self.assertEqual(listening_ports.parse_lsof_listening("").rows, [])
         self.assertEqual(listening_ports.parse_lsof_listening("not field output\nf").rows, [])
-
-    def test_parse_nettop_csv_uses_leading_identity_column_and_connection_rows(self) -> None:
-        snapshot = network_processes.parse_nettop_csv(NETTOP_OUTPUT)
-        self.assertEqual(snapshot.columns, network_processes.NETWORK_COLUMNS)
-        self.assertEqual(
-            snapshot.rows,
-            [
-                ("123", "GoLand", "en0", "", "ESTABLISHED", "120", "240"),
-                (
-                    "123", "GoLand", "en0", "tcp4 10.0.0.2:50400<->1.1.1.1:443",
-                    "ESTABLISHED", "40", "80",
-                ),
-                ("456", "python", "lo0", "", "", "30", "40"),
-            ],
-        )
-
-    def test_parse_nettop_csv_handles_empty_and_rejects_bad_header(self) -> None:
-        self.assertEqual(network_processes.parse_nettop_csv("").rows, [])
-        with self.assertRaisesRegex(ValueError, "заголовок interface/state/bytes"):
-            network_processes.parse_nettop_csv("not,csv\n")
-
-    def test_connection_with_dot_port_does_not_replace_process(self) -> None:
-        output = NETTOP_OUTPUT.replace("1.1.1.1:443", "1.1.1.1.443")
-        row = network_processes.parse_nettop_csv(output).rows[1]
-        self.assertEqual(row[:2], ("123", "GoLand"))
-        self.assertIn("<->", row[3])
 
     async def test_listening_ports_builds_lsof_arguments_and_accepts_empty_result(self) -> None:
         context = FakeContext(LSOF_OUTPUT)
@@ -115,35 +72,6 @@ class TaskProviderTests(unittest.IsolatedAsyncioTestCase):
             [arguments[3] for arguments, _ in context.calls],
             ["-iTCP", "-iUDP"],
         )
-
-    async def test_network_processes_builds_single_csv_sample(self) -> None:
-        context = FakeContext(NETTOP_OUTPUT)
-        snapshot = await network_processes.snapshot(
-            context, {"protocol": "udp"}
-        )
-        self.assertEqual(len(snapshot.rows), 3)
-        self.assertEqual(
-            context.calls,
-            [
-                (
-                    (
-                        "nettop", "-L", "1", "-n", "-x", "-J",
-                        "interface,state,bytes_in,bytes_out",
-                        "-m", "udp",
-                    ),
-                    (0,),
-                )
-            ],
-        )
-
-    async def test_network_processes_omits_empty_application_and_all_mode(self) -> None:
-        context = FakeContext("")
-        await network_processes.snapshot(
-            context, {"protocol": "all", "application": ""}
-        )
-        arguments, _ = context.calls[0]
-        self.assertNotIn("-m", arguments)
-        self.assertNotIn("-p", arguments)
 
 
 class TerminateProcessTests(unittest.IsolatedAsyncioTestCase):

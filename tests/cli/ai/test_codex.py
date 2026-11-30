@@ -5,12 +5,12 @@ import json
 import os
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
-
-import tomllib
+from types import SimpleNamespace
 
 from cli import config
 from cli.ai import codex
@@ -280,5 +280,44 @@ class CodexConfigTests(unittest.TestCase):
             self.assertEqual(ctx.errors, 1)
 
 
-if __name__ == "__main__":
-    unittest.main()
+class CodexHookTests(unittest.TestCase):
+    def test_codex_uses_native_notification_events(self) -> None:
+        entries = [
+            {
+                "path": "ai/hooks/notify.sh",
+                "events": ["Stop", "PermissionRequest"],
+            }
+        ]
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            source = root / "ai" / "hooks" / "notify.sh"
+            source.parent.mkdir(parents=True)
+            source.write_text("#!/usr/bin/env bash\n")
+            codex_home = root / ".codex"
+            with (
+                patch.dict(os.environ, {"HOME": str(root), "CODEX_HOME": str(codex_home)}),
+                patch.object(codex, "REPO_DIR", root),
+                patch.object(config, "load_hooks", return_value=(entries, [])),
+            ):
+                codex.install_hooks(Ctx(dry_run=False, force=False))
+            hooks = json.loads((codex_home / "hooks.json").read_text())["hooks"]
+        self.assertEqual(set(hooks), {"Stop", "PermissionRequest"})
+        self.assertIn("START_AI_PLATFORM=codex START_AI_EVENT=Stop", str(hooks))
+        self.assertIn(
+            "START_AI_PLATFORM=codex START_AI_EVENT=PermissionRequest", str(hooks)
+        )
+
+
+class RequirementTests(unittest.TestCase):
+    requirement = {'name': 'engine', 'check': 'probe', 'install': 'setup', 'hint': 'install engine'}
+
+    def test_codex_checks_enabled_sources_once(self) -> None:
+        skills = [config.Skill(name, Path('/skills') / name, 'source', True,
+                               requirements=[self.requirement], platforms=platforms)
+                  for name, platforms in [('one', ('codex',)), ('two', ('codex',)), ('other', ('claude',))]]
+        with patch.object(codex.config, 'load', return_value=SimpleNamespace(warnings=[], enabled_skills=skills)), patch.object(
+            codex.adapters, 'codex_skill', return_value=Path('/generated/skill')
+        ), patch.object(codex, '_managed_link_set'), patch.object(codex.plugins, 'check_requirements') as check:
+            ctx = Ctx(True, False)
+            codex.install_skills(ctx)
+        check.assert_called_once_with(ctx, 'source', [self.requirement])

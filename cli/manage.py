@@ -8,8 +8,8 @@
               (или весь источник на заголовке), `g` — глобально; правится `enabled` в
               config.toml/config.local.toml, затем install (без сабмодулей).
     Плагины — [[ai.plugins]]: `g` открывает modal global/local настроек и синхронизирует
-              оба backend-а перед закрытием.
-    MCP     — [[ai.mcp]]: toggle → Claude/Codex managed settings.
+              установленные клиенты перед закрытием.
+    MCP     — [[ai.mcp]]: toggle → настройки поддерживаемых клиентов.
   Files   — dotfiles ([[files.dotfiles]]): просмотр записей (source/target/posthook).
             Тогглов нет — dotfiles не выключаются; Enter показывает детали записи.
   Команды — разовые действия ([[commands.tasks]]): r/Enter запускают команду для
@@ -56,13 +56,11 @@ def _truncate(s: str, n: int) -> str:
 
 
 def _platform_label(platforms: tuple[str, ...]) -> str:
-    if platforms == ("claude", "codex") or set(platforms) == {"claude", "codex"}:
-        return "[green]C+C[/]"
-    if platforms == ("claude",):
-        return "[yellow]Claude[/]"
-    if platforms == ("codex",):
-        return "[yellow]Codex[/]"
-    return "[red]none[/]"
+    if not platforms:
+        return "[red]none[/]"
+    if set(platforms) == set(config.PLATFORMS):
+        return "[green]All[/]"
+    return "[yellow]" + ", ".join(platform.title() for platform in platforms) + "[/]"
 
 
 def _as_json_block(raw: str) -> str:
@@ -229,7 +227,7 @@ class PluginSettingsScreen(ModalScreen[bool]):
                 id="plugin-local",
             )
             yield Static(
-                "Save applies both values and synchronizes Claude and Codex before closing.",
+                "Save applies both values and synchronizes installed AI clients before closing.",
                 classes="plugin-settings-help",
             )
             with VerticalScroll(id="plugin-settings-output"):
@@ -239,6 +237,7 @@ class PluginSettingsScreen(ModalScreen[bool]):
             yield Static("[dim]Esc / q — cancel[/]", id="modal-hint")
 
     def on_mount(self) -> None:
+        self.query_one("#plugin-settings-output", VerticalScroll).can_focus = False
         self.query_one("#plugin-global", Checkbox).focus()
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
@@ -261,8 +260,9 @@ class PluginSettingsScreen(ModalScreen[bool]):
         button.disabled = saving
         button.label = "Saving…" if saving else "Save"
         if saving:
+            self.query_one("#plugin-settings-output", VerticalScroll).can_focus = True
             self.query_one("#plugin-settings-status", Static).update(
-                "Applying configuration and synchronizing Claude and Codex…"
+                "Applying configuration and synchronizing installed AI clients…"
             )
 
     @work(thread=True, exclusive=True)
@@ -316,7 +316,7 @@ class AgentsPane(TabPane):
     def on_mount(self) -> None:
         table = self.query_one("#agents-table", DataTable)
         table.add_column("Agent", width=20)
-        table.add_column("Platforms", width=9)
+        table.add_column("Platforms", width=13)
         table.add_column("Description")
         self._row_map = []
         last_source: str | None = None
@@ -359,7 +359,7 @@ class PluginsPane(TabPane):
         table = self.query_one("#plugins-table", DataTable)
         table.add_column("💡", width=3)
         table.add_column("Plugin (plugin@marketplace)", width=40)
-        table.add_column("Platforms", width=9)
+        table.add_column("Platforms", width=13)
         table.add_column("Gl", width=5)
         table.add_column("Loc", width=5)
         table.add_column("⚠", width=3)
@@ -398,10 +398,10 @@ class PluginsPane(TabPane):
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         p = self._at_cursor()
         if p is not None:
-            platform = "claude" if "claude" in p.platform_paths else "codex"
+            platform = next(iter(p.platform_paths), "claude")
             root = p.platform_paths.get(platform, p.path)
             self.app.push_screen(
-                ContentScreen(p.ref, root / f".{platform}-plugin" / "plugin.json")
+                ContentScreen(p.ref, config.plugin_manifest_path(root, platform))
             )
 
     def action_configure(self) -> None:
@@ -413,7 +413,7 @@ class PluginsPane(TabPane):
     def _settings_done(self, saved: bool | None) -> None:
         self._reload()
         if saved:
-            self._status("Plugin settings saved ✓ Claude+Codex updated. Restart clients.")
+            self._status("Plugin settings saved ✓ AI clients updated. Restart clients.")
 
 
 class McpPane(TabPane):
@@ -441,7 +441,7 @@ class McpPane(TabPane):
         table = self.query_one("#mcp-table", DataTable)
         table.add_column("💡", width=3)
         table.add_column("MCP", width=24)
-        table.add_column("Platforms", width=9)
+        table.add_column("Platforms", width=13)
         table.add_column("Gl", width=5)
         table.add_column("Loc", width=5)
         table.add_column("Command / URL")
@@ -508,7 +508,7 @@ class McpPane(TabPane):
         verb = "enabled" if new_enabled else "disabled"
         scope = "locally" if local else "globally"
         masked = " (local override active)" if (not local and m.enabled_local is not None) else ""
-        self._status(f"{m.name} {verb} {scope}{masked} — merging ~/.claude.json…")
+        self._status(f"{m.name} {verb} {scope}{masked} — updating MCP settings…")
         self._merge_worker(f"{m.name} {verb} {scope}{masked}")
 
     @work(thread=True, exclusive=True)
@@ -521,9 +521,9 @@ class McpPane(TabPane):
 
     def _merge_done(self, what: str, errors: int) -> None:
         if errors:
-            self._status(f"{what}, but with warnings ({errors}). Restart claude.", warn=True)
+            self._status(f"{what}, but with warnings ({errors}). Restart clients.", warn=True)
         else:
-            self._status(f"{what} ✓ ~/.claude.json updated. Restart claude.")
+            self._status(f"{what} ✓ MCP settings updated. Restart clients.")
         self._reload()
 
 
@@ -550,7 +550,7 @@ class SkillsPane(TabPane):
         table = self.query_one("#skills-table", DataTable)
         table.add_column("◉", width=3)
         table.add_column("Skill", width=26)
-        table.add_column("Platforms", width=9)
+        table.add_column("Platforms", width=13)
         table.add_column("Description")
         self._reload()
         table.focus()
@@ -689,7 +689,7 @@ class SkillsPane(TabPane):
 
 
 class StatusPane(TabPane):
-    """Read-only summary of the two native HUD implementations."""
+    """Read-only summary of the configured client status lines."""
 
     def compose(self) -> ComposeResult:
         yield DataTable(id="status-table", cursor_type="row", zebra_stripes=True)
@@ -700,17 +700,18 @@ class StatusPane(TabPane):
         table.add_column("Implementation", width=24)
         table.add_column("Configuration")
         claude_status = config.load_statusline("claude")
-        codex_status = config.load_statusline("codex")
         table.add_row(
             "Claude",
             "command renderer",
             (claude_status or {}).get("command", "[dim]disabled[/]"),
         )
-        table.add_row(
-            "Codex",
-            "native TUI footer",
-            ", ".join((codex_status or {}).get("items", [])) or "[dim]disabled[/]",
-        )
+        for platform in ("codex", "kimi"):
+            status = config.load_statusline(platform)
+            table.add_row(
+                platform.title(),
+                "native TUI footer",
+                ", ".join((status or {}).get("items", [])) or "[dim]disabled[/]",
+            )
 
 
 class FilesPane(Container):

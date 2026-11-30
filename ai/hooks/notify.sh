@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# notify.sh — macOS-уведомления для Claude Code и Codex.
+# notify.sh — macOS-уведомления для Claude Code, Codex и Kimi Code.
 #
 # Менеджер передаёт платформу и событие через START_AI_PLATFORM/START_AI_EVENT.
 # JSON события приходит на stdin и используется для текста и рабочей директории.
@@ -45,6 +45,9 @@ case "$platform" in
   codex)
     product="Codex"
     group_prefix="codex" ;;
+  kimi)
+    product="Kimi"
+    group_prefix="kimi" ;;
   claude)
     product="Claude"
     group_prefix="claude" ;;

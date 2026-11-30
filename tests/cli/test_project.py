@@ -10,7 +10,8 @@ import tomllib
 import unittest
 from unittest.mock import patch
 
-from cli import adapters, claudejson, config, project
+from cli import adapters, config, project
+from cli.ai import claude
 
 
 class ProjectProvisioningTests(unittest.TestCase):
@@ -35,7 +36,7 @@ class ProjectProvisioningTests(unittest.TestCase):
         self.stack.enter_context(patch.object(config, 'REPO_DIR', self.global_root))
         self.stack.enter_context(patch.object(config, 'CONFIG', self.global_config))
         self.stack.enter_context(patch.object(config, 'CONFIG_LOCAL', self.local_config))
-        self.stack.enter_context(patch.object(claudejson, 'CLAUDE_JSON', self.claude_json))
+        self.stack.enter_context(patch.object(claude, 'CLAUDE_JSON', self.claude_json))
         self.stack.enter_context(patch.object(adapters, 'platform_available', return_value=True))
 
     def plan(self, text: str, *, only: str | None = None, root: Path | None = None) -> project.ProjectPlan:
@@ -60,6 +61,8 @@ class ProjectProvisioningTests(unittest.TestCase):
         server = self.codex_config()['mcp_servers']['grafana']
         self.assertEqual(server['http_headers']['Authorization'], 'secret-token')
         self.assertTrue(server['enabled'])
+        kimi_mcp = json.loads((self.project_root / '.kimi-code/mcp.json').read_text())
+        self.assertEqual(kimi_mcp['mcpServers']['grafana']['headers']['Authorization'], 'secret-token')
         data = json.loads(self.claude_json.read_text())
         self.assertEqual(data['projects'][str(self.project_root)]['mcpServers']['grafana']['headers']['Authorization'], 'secret-token')
         self.assertNotIn('secret-token', output)
@@ -76,6 +79,8 @@ class ProjectProvisioningTests(unittest.TestCase):
         self.assertEqual(self.codex_config()['mcp_servers']['grafana'], {'enabled': False})
         settings = json.loads((self.project_root / '.claude/settings.local.json').read_text())
         self.assertEqual(settings['disabledMcpServers'], ['grafana'])
+        kimi_mcp = json.loads((self.project_root / '.kimi-code/mcp.json').read_text())
+        self.assertFalse(kimi_mcp['mcpServers']['grafana']['enabled'])
         self.assertFalse(self.claude_json.exists())
 
     def test_removal_restores_original_settings_and_keeps_unmanaged_values(self) -> None:
@@ -152,11 +157,17 @@ class ProjectProvisioningTests(unittest.TestCase):
         self.assertEqual(agent_path.read_text(), adapters.render_codex_agent(agents / 'helper.md'))
         self.assertEqual(self.codex_config()['agents']['helper']['config_file'], str(agent_path))
         self.assertEqual((self.project_root / '.claude/agents/helper.md').read_text(), (agents / 'helper.md').read_text())
+        kimi_dir = self.project_root / '.kimi-code'
+        self.assertIn('Do work.', (kimi_dir / 'skills/demo/SKILL.md').read_text())
+        self.assertEqual((kimi_dir / 'skills/demo/reference.md').resolve(), skill / 'reference.md')
+        self.assertIn('Help with work.', (kimi_dir / 'agents/helper.md').read_text())
         after = {path: path.read_bytes() for path in self.global_root.rglob('*') if path.is_file()}
         self.assertEqual(before, after)
         self.apply(self.plan(''))
         self.assertFalse(agent_path.exists())
         self.assertFalse((self.project_root / '.claude/skills/demo').exists())
+        self.assertFalse((kimi_dir / 'agents/helper.md').exists())
+        self.assertFalse((kimi_dir / 'skills/demo/SKILL.md').exists())
 
     def test_catalog_raw_settings_conflict_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, 'Конфликт'):
@@ -233,6 +244,80 @@ class ProjectProvisioningTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'не принадлежит start'):
             self.plan(source)
         self.assertEqual((bundle / 'foreign.txt').read_text(), 'Keep this')
+
+    def test_kimi_project_plugin_components_use_project_scope_and_cleanup(self) -> None:
+        plugin = self.project_root / 'plugins/demo'
+        skill = plugin / 'skills/work'
+        skill.mkdir(parents=True)
+        (skill / 'SKILL.md').write_text('---\nname: work\ndescription: A skill\n---\nRun ${CLAUDE_PLUGIN_ROOT}/tool.js.\n')
+        (skill / 'ref.md').write_text('Asset')
+        (plugin / 'agents').mkdir()
+        (plugin / 'agents/helper.md').write_text('---\nname: helper\ndescription: An agent\n---\nHelp.\n')
+        (plugin / 'commands').mkdir()
+        (plugin / 'commands/report.md').write_text('---\ndescription: Report\n---\nPrepare a report.\n')
+        (plugin / 'kimi.plugin.json').write_text(json.dumps({
+            'name': 'demo', 'version': '1.0.0', 'skills': './skills', 'agents': './agents',
+            'commands': './commands', 'mcpServers': {'local': {'command': 'node', 'args': ['${KIMI_PLUGIN_ROOT}/tool.js']}},
+            'hooks': [{'event': 'Stop', 'command': 'echo done'}],
+        }))
+        source = '[[ai.plugins]]\npath="plugins/demo"\nenabled=true\n'
+        root = self.project_root / '.kimi-code'
+        root.mkdir()
+        foreign = {'mcpServers': {'extra': {'url': 'https://example.com'}}}
+        mcp = root / 'mcp.json'
+        mcp.write_text(json.dumps(foreign))
+        plan = self.plan(source, only='ai:kimi')
+        self.assertIn('hooks', self.apply(plan, dry_run=True))
+        self.assertFalse((root / 'skills').exists())
+        self.apply(plan)
+        agent = root / 'agents/demo-helper.md'
+        skill_doc = root / 'skills/demo-work/SKILL.md'
+        command = root / 'skills/demo-command-report/SKILL.md'
+        self.assertIn('demo-work', skill_doc.read_text())
+        self.assertIn(str(plugin / 'tool.js'), skill_doc.read_text())
+        self.assertEqual((skill_doc.parent / 'ref.md').resolve(), skill / 'ref.md')
+        self.assertIn('demo-helper', agent.read_text())
+        self.assertIn('Prepare a report.', command.read_text())
+        server = json.loads(mcp.read_bytes())['mcpServers']['demo-local']
+        self.assertEqual(server['cwd'], str(plugin))
+        self.assertEqual(server['args'], [str(plugin / 'tool.js')])
+        project_file = self.project_root / 'start.toml'
+        project_file.write_text('[[ai.mcp]]\nname="demo-local"\n[ai.mcp.server]\ncommand="worker"\n')
+        with self.assertRaisesRegex(ValueError, 'занято сохранённым плагином'):
+            project.build_plan(config.load_project(project_file), only='ai:kimi', skip_seed=True)
+        project_file.write_text('')
+        empty = config.load_project(project_file)
+        self.apply(project.build_plan(empty, only='ai:kimi', skip_seed=True))
+        self.assertTrue(skill_doc.is_file())
+        self.assertIn('demo-local', json.loads(mcp.read_bytes())['mcpServers'])
+        self.apply(project.build_plan(empty, only='ai:kimi'))
+        self.assertFalse(agent.exists())
+        self.assertFalse(skill_doc.exists())
+        self.assertFalse(command.exists())
+        self.assertEqual(json.loads(mcp.read_bytes()), foreign)
+        self.assertFalse(self.claude_json.exists())
+
+    def test_kimi_project_permissions_and_mcp_restore_foreign_entries(self) -> None:
+        root = self.project_root / '.kimi-code'
+        root.mkdir()
+        local = root / 'local.toml'
+        local.write_text('[[permission.rules]]\ndecision="ask"\npattern="Read"\n')
+        mcp = root / 'mcp.json'
+        original = {'mcpServers': {'grafana': {'command': 'grafana-local'}}}
+        mcp.write_text(json.dumps(original))
+        source = ('[[ai.mcp]]\nname="grafana"\nenabled=true\n'
+                  '[[ai.platforms.kimi.config.permission.rules]]\ndecision="deny"\npattern="Write"\n')
+        self.apply(self.plan(source, only='ai:kimi'))
+        self.assertEqual(len(tomllib.loads(local.read_text())['permission']['rules']), 2)
+        self.assertNotIn('command', json.loads(mcp.read_text())['mcpServers']['grafana'])
+        before = local.read_bytes(), mcp.read_bytes()
+        (self.project_root / 'start.toml').write_text('')
+        empty = config.load_project(self.project_root / 'start.toml')
+        self.apply(project.build_plan(empty, only='ai:kimi', skip_settings=True))
+        self.assertEqual((local.read_bytes(), mcp.read_bytes()), before)
+        self.apply(project.build_plan(empty, only='ai:kimi'))
+        self.assertEqual(tomllib.loads(local.read_text())['permission']['rules'], [{'decision': 'ask', 'pattern': 'Read'}])
+        self.assertEqual(json.loads(mcp.read_text()), original)
 
     def test_new_hook_preserves_foreign_hooks_and_removes_only_own(self) -> None:
         hook = self.project_root / 'hooks' / 'session.sh'
