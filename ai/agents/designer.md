@@ -5,7 +5,7 @@ tools: Read, Write, Edit, Bash, Grep, Glob
 codex_model: gpt-5.6-terra
 codex_reasoning_effort: medium
 skills:
-  - taste-skill
+  - design-taste-frontend
   - emil-design-eng
   - gravity-ui
 ---
