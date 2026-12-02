@@ -123,6 +123,30 @@ class ConfigTests(unittest.TestCase):
                 result = config.load()
             self.assertEqual(result.skills[0].platforms, ("claude", "codex", "kimi"))
 
+    def test_individual_skill_sources_can_limit_platforms(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            for name in ("frontend-skill", "shared"):
+                skill = root / "skills" / name
+                skill.mkdir(parents=True)
+                (skill / "SKILL.md").write_text(f"---\nname: {name}\n---\n")
+            cfg = root / "config.toml"
+            cfg.write_text(
+                '[[ai.skills]]\npath = "skills/frontend-skill"\n'
+                'enabled = ["frontend-skill"]\nplatforms = ["codex"]\n'
+                '[[ai.skills]]\npath = "skills/shared"\nenabled = ["shared"]\n'
+            )
+            with (
+                patch.object(config, "REPO_DIR", root),
+                patch.object(config, "CONFIG", cfg),
+                patch.object(config, "CONFIG_LOCAL", root / "config.local.toml"),
+            ):
+                result = config.load()
+            self.assertEqual(result.warnings, [])
+            platforms = {skill.name: skill.platforms for skill in result.enabled_skills}
+            self.assertEqual(platforms["frontend-skill"], ("codex",))
+            self.assertEqual(platforms["shared"], ("claude", "codex", "kimi"))
+
     def test_skill_toggle_global_and_local_preserve_comments(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)

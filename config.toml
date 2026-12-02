@@ -24,12 +24,11 @@
 
 # --- Скилы --------------------------------------------------------------------
 #
-# Каждый источник скилов — отдельный [[ai.skills]], включая локальную папку
-# repo/ai/skills. Порядок записей задаёт приоритет при конфликте имён (берётся
-# первое вхождение).
+# Каждый источник скилов — отдельный [[ai.skills]]. Порядок записей задаёт
+# приоритет при конфликте имён (берётся первое вхождение).
 #
-#   path     — путь к папке-источнику относительно корня репо. Внутри неё каждый
-#              подкаталог с SKILL.md считается скилом.
+#   path     — путь к папке с SKILL.md или папке-источнику относительно корня
+#              репо. В папке-источнике каждый подкаталог с SKILL.md — скил.
 #   enabled  — какие скилы включить: ["*"] (все, по умолчанию), список имён папок
 #              (["a","c"]) либо [] (ни одного = источник выключен). TUI
 #              (`uv run start`) правит это поле прямо в этом файле.
@@ -47,8 +46,34 @@
 
 # Локальные скилы репо.
 [[ai.skills]]
-path = "ai/skills"
-enabled = ["*"]
+path = "ai/skills/cad-structural-review"
+enabled = ["cad-structural-review"]
+
+[[ai.skills]]
+path = "ai/skills/find-printable-models"
+enabled = ["find-printable-models"]
+
+# openai/skills, commit 30444aed (удалён из main).
+[[ai.skills]]
+path = "ai/skills/frontend-skill"
+enabled = ["frontend-skill"]
+platforms = ["codex"]
+
+[[ai.skills]]
+path = "ai/skills/my-principles"
+enabled = ["my-principles"]
+
+[[ai.skills]]
+path = "ai/skills/network-operations"
+enabled = ["network-operations"]
+
+[[ai.skills]]
+path = "ai/skills/patch"
+enabled = ["patch"]
+
+[[ai.skills]]
+path = "ai/skills/static-publish"
+enabled = ["static-publish"]
 
 [[ai.skills]]
 path = "contrib/blender-skills"

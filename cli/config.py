@@ -573,7 +573,8 @@ def load(context: ConfigContext | None = None) -> ConfigResult:
 
         exclude = set(entry.get("exclude", []))
         requirements = _parse_requirements(entry, rel, res.warnings)
-        available = {p.name: p for p in root.iterdir() if is_skill(p)}
+        available = ({root.name: root} if is_skill(root)
+                     else {p.name: p for p in root.iterdir() if is_skill(p)})
 
         spec = _effective_spec(lsec, rel, entry)
         selected = _select_names(spec, list(available))
