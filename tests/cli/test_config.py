@@ -6,8 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from cli import config, plugins
-from cli.ai import codex
+from cli import config
 
 
 class ConfigTests(unittest.TestCase):
@@ -44,21 +43,29 @@ class ConfigTests(unittest.TestCase):
             with patch.object(config, "CONFIG", cfg):
                 for name in ("second", "third"):
                     self.assertTrue(config.add_source(name, section="plugins"))
-                self.assertTrue(config.add_source('skills/"quoted"', exclude=["hidden"]))
+                self.assertTrue(
+                    config.add_source('skills/"quoted"', exclude=["hidden"])
+                )
                 config.set_source_enabled('skills/"quoted"', False)
                 config.set_plugin_enabled("third", False)
                 self.assertFalse(config.add_source("second", section="plugins"))
             result = tomllib.loads(cfg.read_text())
             self.assertEqual(result["files"], original["files"])
             self.assertEqual(result["commands"], original["commands"])
-            self.assertEqual(result["ai"]["skills"], [
-                {"path": 'skills/"quoted"', "enabled": [], "exclude": ["hidden"]},
-            ])
-            self.assertEqual(result["ai"]["plugins"], [
-                {"path": "first", "enabled": True},
-                {"path": "second", "enabled": True},
-                {"path": "third", "enabled": False},
-            ])
+            self.assertEqual(
+                result["ai"]["skills"],
+                [
+                    {"path": 'skills/"quoted"', "enabled": [], "exclude": ["hidden"]},
+                ],
+            )
+            self.assertEqual(
+                result["ai"]["plugins"],
+                [
+                    {"path": "first", "enabled": True},
+                    {"path": "second", "enabled": True},
+                    {"path": "third", "enabled": False},
+                ],
+            )
             self.assertIn("# catalog", cfg.read_text())
             self.assertIn("# tasks", cfg.read_text())
 
@@ -87,9 +94,7 @@ class ConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             cfg = Path(raw) / "config.toml"
             with patch.object(config, "CONFIG", cfg):
-                self.assertTrue(
-                    config.add_source("skills", exclude=["hidden"])
-                )
+                self.assertTrue(config.add_source("skills", exclude=["hidden"]))
                 self.assertTrue(config.add_source("agents", section="agents"))
                 self.assertTrue(config.add_source("plugin", section="plugins"))
                 self.assertFalse(config.add_source("plugin", section="plugins"))
@@ -111,9 +116,7 @@ class ConfigTests(unittest.TestCase):
                 "---\nname: demo\ndescription: Demo\n---\n\nDo it.\n"
             )
             cfg = root / "config.toml"
-            cfg.write_text(
-                '[[ai.skills]]\npath = "skills"\nenabled = ["*"]\n'
-            )
+            cfg.write_text('[[ai.skills]]\npath = "skills"\nenabled = ["*"]\n')
             local = root / "config.local.toml"
             with (
                 patch.object(config, "REPO_DIR", root),
@@ -184,7 +187,7 @@ class ConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             cfg = Path(raw) / "config.toml"
             cfg.write_text(
-                "[ai.platforms.codex.features]\napps = true\nignored = \"yes\"\n"
+                '[ai.platforms.codex.features]\napps = true\nignored = "yes"\n'
             )
             with patch.object(config, "CONFIG", cfg):
                 flags = config.load_codex_flags("features")
@@ -203,7 +206,9 @@ class ConfigTests(unittest.TestCase):
             root = Path(raw)
             plugin = root / "demo"
             plugin.mkdir()
-            (plugin / "kimi.plugin.json").write_text('{"name": "kimi-demo", "description": "Demo"}')
+            (plugin / "kimi.plugin.json").write_text(
+                '{"name": "kimi-demo", "description": "Demo"}'
+            )
             cfg = root / "config.toml"
             cfg.write_text('[[ai.plugins]]\npath="demo"\nenabled=true\n')
             with (
@@ -228,7 +233,9 @@ class ConfigTests(unittest.TestCase):
                 patch.object(config, "CONFIG_LOCAL", root / "config.local.toml"),
             ):
                 result = config.load()
-            self.assertTrue(any("устаревшая секция" in item for item in result.warnings))
+            self.assertTrue(
+                any("устаревшая секция" in item for item in result.warnings)
+            )
             self.assertEqual(result.skills, [])
 
     def test_hooks_have_platform_specific_events(self) -> None:
@@ -266,7 +273,7 @@ class ConfigTests(unittest.TestCase):
                 '[[ai.mcp]]\nname = "yandex_messenger"\nenabled = true\n'
                 '[ai.mcp.server]\nurl = "https://example.test/sse"\n'
                 'headers = { Authorization = "OAuth token" }\n'
-                '[local.ai.mcp]\nmonium_mcp = false\n'
+                "[local.ai.mcp]\nmonium_mcp = false\n"
             )
             with (
                 patch.object(config, "CONFIG", cfg),
@@ -299,14 +306,16 @@ class ProjectConfigTests(unittest.TestCase):
         self.local = self.global_root / "config.local.toml"
         self.path = self.project / "start.toml"
         for name, value in (
-            ("REPO_DIR", self.global_root), ("CONFIG", self.base), ("CONFIG_LOCAL", self.local)
+            ("REPO_DIR", self.global_root),
+            ("CONFIG", self.base),
+            ("CONFIG_LOCAL", self.local),
         ):
             patcher = patch.object(config, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
 
     def test_mcp_project_enables_global_disabled_server_and_merges_fields(self) -> None:
-        self.base.write_text('''[[ai.mcp]]
+        self.base.write_text("""[[ai.mcp]]
 name = "grafana"
 enabled = false
 [ai.mcp.server]
@@ -315,119 +324,138 @@ args = ["old"]
 [ai.mcp.server.env]
 TOKEN = "private"
 HOST = "old"
-''')
-        self.local.write_text('[local.ai.mcp]\ngrafana = false\n')
-        self.path.write_text('''[[ai.mcp]]
+""")
+        self.local.write_text("[local.ai.mcp]\ngrafana = false\n")
+        self.path.write_text("""[[ai.mcp]]
 name = "grafana"
 enabled = true
 [ai.mcp.server]
 args = ["new"]
 [ai.mcp.server.env]
 HOST = "new"
-''')
+""")
         context = config.load_project(self.path)
         servers, warnings = config.load_mcp(context)
         self.assertFalse(warnings)
         self.assertEqual(len(servers), 1)
         self.assertTrue(servers[0].enabled)
-        self.assertEqual(servers[0].server, {
-            "command": "grafana", "args": ["new"], "env": {"TOKEN": "private", "HOST": "new"}
-        })
+        self.assertEqual(
+            servers[0].server,
+            {
+                "command": "grafana",
+                "args": ["new"],
+                "env": {"TOKEN": "private", "HOST": "new"},
+            },
+        )
         self.assertEqual(context.project_keys, {"mcp": {"grafana"}})
         self.assertFalse(config.load_mcp(config.global_context())[0][0].enabled)
 
     def test_local_only_mcp_and_project_local_has_last_word(self) -> None:
-        self.local.write_text('''[[ai.mcp]]
+        self.local.write_text("""[[ai.mcp]]
 name = "grafana"
 enabled = false
 [ai.mcp.server]
 url = "https://example.test"
-''')
-        self.path.write_text('''[[ai.mcp]]
+""")
+        self.path.write_text("""[[ai.mcp]]
 name = "grafana"
 enabled = false
 [local.ai.mcp]
 grafana = true
-''')
+""")
         context = config.load_project(self.path)
         self.assertTrue(config.load_mcp(context)[0][0].enabled)
         self.assertEqual(context.project_keys["mcp"], {"grafana"})
 
     def test_source_paths_keep_origin_and_discovery_reuses_context(self) -> None:
-        for root, source, skill in ((self.global_root, "skills", "global"),
-                                    (self.project, "extra", "project")):
+        for root, source, skill in (
+            (self.global_root, "skills", "global"),
+            (self.project, "extra", "project"),
+        ):
             folder = root / source / skill
             folder.mkdir(parents=True)
             (folder / "SKILL.md").write_text(f"---\ndescription: {skill}\n---\n")
-        self.base.write_text('''[[ai.skills]]
+        self.base.write_text("""[[ai.skills]]
 path = "skills"
 enabled = ["*"]
-''')
-        self.path.write_text('''[[ai.skills]]
+""")
+        self.path.write_text("""[[ai.skills]]
 path = "extra"
 [local.ai.skills]
 skills = []
-''')
+""")
         context = config.load_project(self.path)
         result = config.load(context)
         self.assertFalse(result.warnings)
-        self.assertEqual([(s.name, s.enabled) for s in result.skills], [
-            ("global", False), ("project", True)
-        ])
+        self.assertEqual(
+            [(s.name, s.enabled) for s in result.skills],
+            [("global", False), ("project", True)],
+        )
         self.assertEqual(result.skills[0].path, self.global_root / "skills/global")
         self.assertEqual(result.skills[1].path, self.project / "extra/project")
-        self.assertEqual(context.project_keys["skills"], {
-            str(self.global_root / "skills"), str(self.project / "extra")
-        })
+        self.assertEqual(
+            context.project_keys["skills"],
+            {str(self.global_root / "skills"), str(self.project / "extra")},
+        )
 
     def test_same_source_merges_and_arrays_replace(self) -> None:
-        self.base.write_text('''[[ai.skills]]
+        self.base.write_text("""[[ai.skills]]
 path = "skills"
 enabled = ["a", "b"]
 exclude = ["hidden"]
-''')
-        self.path.write_text('''[[ai.skills]]
+""")
+        self.path.write_text("""[[ai.skills]]
 path = "skills"
 enabled = ["c"]
-''')
+""")
         entries = config.load_project(self.path).document["ai"]["skills"]
-        self.assertEqual(entries, [{"path": str(self.global_root / "skills"),
-                                    "enabled": ["c"], "exclude": ["hidden"]}])
+        self.assertEqual(
+            entries,
+            [
+                {
+                    "path": str(self.global_root / "skills"),
+                    "enabled": ["c"],
+                    "exclude": ["hidden"],
+                }
+            ],
+        )
 
     def test_hooks_and_platform_settings(self) -> None:
-        self.base.write_text('''[[ai.hooks]]
+        self.base.write_text("""[[ai.hooks]]
 path = "hook.py"
 events = ["SessionStart"]
 [ai.platforms.codex.features]
 a = true
 b = true
-''')
-        self.path.write_text('''[[ai.hooks]]
+""")
+        self.path.write_text("""[[ai.hooks]]
 path = "hook.py"
 enabled = false
 [ai.platforms.codex.features]
 a = false
 [ai.platforms.codex.config]
 model = "example"
-''')
+""")
         context = config.load_project(self.path)
         self.assertEqual(config.load_hooks("codex", context), ([], []))
-        self.assertEqual(config.load_codex_flags("features", context), {"a": False, "b": True})
+        self.assertEqual(
+            config.load_codex_flags("features", context), {"a": False, "b": True}
+        )
         self.assertEqual(context.project_keys["platforms"], {"codex"})
 
     def test_invalid_project_is_rejected_before_discovery(self) -> None:
         cases = [
-            'not toml',
-            '[files]\na = true',
+            "not toml",
+            "[files]\na = true",
             '[ai.statusline]\ncommand = "x"',
-            '[local.ai.mcp]\nmissing = true',
+            "[local.ai.mcp]\nmissing = true",
             '[[ai.mcp]]\nname = "missing"\nenabled = true',
             '[[ai.skills]]\npath = "x"\n[[ai.skills]]\npath = "x"',
             '[ai]\nmcp = "bad"',
             '[[ai.plugins]]\npath = "x"\nenabled = []',
             '[[ai.skills]]\npath = "x"\nenabled = true',
             '[ai.platforms.codex]\nconfig = "bad"',
-            '[ai.platforms.codex]\nunknown = {}',
+            "[ai.platforms.codex]\nunknown = {}",
         ]
         for text in cases:
             with self.subTest(text=text):
@@ -444,13 +472,13 @@ model = "example"
 class TaskConfigTests(unittest.TestCase):
     def load(self, source: str):
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'config.toml'
+            path = Path(directory) / "config.toml"
             path.write_text(source)
-            with patch.object(config, 'CONFIG', path):
+            with patch.object(config, "CONFIG", path):
                 return config.load_tasks()
 
     def test_old_shell_task_and_live_task(self) -> None:
-        tasks, warnings = self.load('''
+        tasks, warnings = self.load("""
 [[commands.tasks]]
 name = "old"
 [commands.tasks.run]
@@ -467,25 +495,29 @@ name = "protocol"
 label = "Protocol"
 default = "tcp"
 options = ["tcp", "udp"]
-''')
+""")
         self.assertFalse(warnings)
-        with patch.object(config.sys, 'platform', 'darwin'):
-            self.assertEqual(tasks[0].command, 'echo hi')
+        with patch.object(config.sys, "platform", "darwin"):
+            self.assertEqual(tasks[0].command, "echo hi")
             self.assertIsNone(tasks[0].provider)
-            self.assertEqual(tasks[1].provider, 'custom.tasks:snapshot')
-        with patch.object(config.sys, 'platform', 'linux'):
+            self.assertEqual(tasks[1].provider, "custom.tasks:snapshot")
+        with patch.object(config.sys, "platform", "linux"):
             self.assertIsNone(tasks[1].command)
-        self.assertEqual(tasks[1].filters[0].default, 'tcp')
+        self.assertEqual(tasks[1].filters[0].default, "tcp")
         self.assertTrue(tasks[1].sudo)
-        self.assertEqual(tasks[0].category, 'Общее')
-        self.assertEqual(tasks[1].category, 'Сеть')
+        self.assertEqual(tasks[0].category, "Общее")
+        self.assertEqual(tasks[1].category, "Сеть")
 
     def test_invalid_task_does_not_hide_following_tasks(self) -> None:
-        for fragment in ('refresh = 0', 'refresh = nan', 'filters = "broken"',
-                         'filters = [{name="bad name"}]',
-                         'filters = [{name="x", default="udp", options=["tcp"]}]'):
+        for fragment in (
+            "refresh = 0",
+            "refresh = nan",
+            'filters = "broken"',
+            'filters = [{name="bad name"}]',
+            'filters = [{name="x", default="udp", options=["tcp"]}]',
+        ):
             with self.subTest(fragment=fragment):
-                tasks, warnings = self.load(f'''
+                tasks, warnings = self.load(f"""
 [[commands.tasks]]
 name = "bad"
 {fragment}
@@ -495,26 +527,45 @@ darwin = "custom:snapshot"
 name = "good"
 [commands.tasks.run]
 darwin = "echo good"
-''')
-                self.assertEqual([task.name for task in tasks], ['good'])
+""")
+                self.assertEqual([task.name for task in tasks], ["good"])
                 self.assertTrue(warnings)
 
     def test_ambiguous_launch_and_invalid_provider_rejected(self) -> None:
-        for definition in ('[commands.tasks.view]\ndarwin="bad command"',
-                           '[commands.tasks.view]\ndarwin="custom:run"\n[commands.tasks.run]\ndarwin="echo hi"'):
+        for definition in (
+            '[commands.tasks.view]\ndarwin="bad command"',
+            '[commands.tasks.view]\ndarwin="custom:run"\n[commands.tasks.run]\ndarwin="echo hi"',
+        ):
             tasks, warnings = self.load('[[commands.tasks]]\nname="bad"\n' + definition)
             self.assertFalse(tasks)
             self.assertTrue(warnings)
 
 
 class RequirementTests(unittest.TestCase):
-    requirement = {'name': 'engine', 'check': 'probe', 'install': 'setup', 'hint': 'install engine'}
+    requirement = {
+        "name": "engine",
+        "check": "probe",
+        "install": "setup",
+        "hint": "install engine",
+    }
 
     def test_parser_keeps_install_and_rejects_wrong_type(self) -> None:
         warnings: list[str] = []
-        self.assertEqual(config._parse_requirements({'requirements': [self.requirement]}, 'skill', warnings), [self.requirement])
+        self.assertEqual(
+            config._parse_requirements(
+                {"requirements": [self.requirement]}, "skill", warnings
+            ),
+            [self.requirement],
+        )
         self.assertEqual(warnings, [])
-        self.assertEqual(config._parse_requirements({'requirements': [{**self.requirement, 'install': []}]}, 'skill', warnings), [])
+        self.assertEqual(
+            config._parse_requirements(
+                {"requirements": [{**self.requirement, "install": []}]},
+                "skill",
+                warnings,
+            ),
+            [],
+        )
         self.assertEqual(len(warnings), 1)
 
 
@@ -522,48 +573,78 @@ class FileValuesTests(unittest.TestCase):
     def test_nested_values_and_terminal_newline(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / 'token').write_text(' secret\ninside \n')
-            value = {'env': {'TOKEN': {'$file': 'token'}}, 'args': ['plain']}
-            self.assertEqual(config._file_values(value, root, read=True),
-                             {'env': {'TOKEN': ' secret\ninside '}, 'args': ['plain']})
-            self.assertEqual(value['env']['TOKEN'], {'$file': 'token'})
+            (root / "token").write_text(" secret\ninside \n")
+            value = {"env": {"TOKEN": {"$file": "token"}}, "args": ["plain"]}
+            self.assertEqual(
+                config._file_values(value, root, read=True),
+                {"env": {"TOKEN": " secret\ninside "}, "args": ["plain"]},
+            )
+            self.assertEqual(value["env"]["TOKEN"], {"$file": "token"})
 
     def test_invalid_missing_empty_and_non_utf8(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for value in ({'$file': ''}, {'$file': 4}, {'$file': 'token', 'extra': True}):
-                with self.subTest(value=value), self.assertRaises(config.FileValueError):
+            for value in (
+                {"$file": ""},
+                {"$file": 4},
+                {"$file": "token", "extra": True},
+            ):
+                with (
+                    self.subTest(value=value),
+                    self.assertRaises(config.FileValueError),
+                ):
                     config._file_values(value, root, read=True)
-            for data in (None, b'', b' \n', b'\xffSECRET'):
+            for data in (None, b"", b" \n", b"\xffSECRET"):
                 if data is not None:
-                    (root / 'token').write_bytes(data)
-                with self.subTest(data=data), self.assertRaises(config.FileValueError) as error:
-                    config._file_values({'$file': 'token'}, root, read=True)
-                self.assertNotIn('SECRET', str(error.exception))
+                    (root / "token").write_bytes(data)
+                with (
+                    self.subTest(data=data),
+                    self.assertRaises(config.FileValueError) as error,
+                ):
+                    config._file_values({"$file": "token"}, root, read=True)
+                self.assertNotIn("SECRET", str(error.exception))
 
     def test_global_origin_survives_project_override(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            project = root / 'project'
+            project = root / "project"
             project.mkdir()
-            (root / 'token').write_text('global')
-            (project / 'token').write_text('project')
-            base = root / 'config.toml'
-            base.write_text('[[ai.mcp]]\nname="grafana"\nenabled=false\n'
-                            '[ai.mcp.server.env]\nTOKEN={"$file"="token"}\n')
-            path = project / 'start.toml'
+            (root / "token").write_text("global")
+            (project / "token").write_text("project")
+            base = root / "config.toml"
+            base.write_text(
+                '[[ai.mcp]]\nname="grafana"\nenabled=false\n'
+                '[ai.mcp.server.env]\nTOKEN={"$file"="token"}\n'
+            )
+            path = project / "start.toml"
             path.write_text('[[ai.mcp]]\nname="grafana"\nenabled=true\n')
-            with patch.object(config, 'REPO_DIR', root), patch.object(config, 'CONFIG', base), \
-                 patch.object(config, 'CONFIG_LOCAL', root / 'absent.toml'):
+            with (
+                patch.object(config, "REPO_DIR", root),
+                patch.object(config, "CONFIG", base),
+                patch.object(config, "CONFIG_LOCAL", root / "absent.toml"),
+            ):
                 context = config.load_project(path)
-                self.assertEqual(config.load_mcp(context)[0][0].server['env']['TOKEN'], 'global')
-                path.write_text(path.read_text() + '[ai.mcp.server.env]\nTOKEN={"$file"="token"}\n')
-                self.assertEqual(config.load_mcp(config.load_project(path))[0][0].server['env']['TOKEN'], 'project')
-                (root / 'token').unlink()
+                self.assertEqual(
+                    config.load_mcp(context)[0][0].server["env"]["TOKEN"], "global"
+                )
+                path.write_text(
+                    path.read_text() + '[ai.mcp.server.env]\nTOKEN={"$file"="token"}\n'
+                )
+                self.assertEqual(
+                    config.load_mcp(config.load_project(path))[0][0].server["env"][
+                        "TOKEN"
+                    ],
+                    "project",
+                )
+                (root / "token").unlink()
                 self.assertFalse(config.load_mcp()[0][0].enabled)
 
     def test_reference_is_atomic_and_home_expands(self) -> None:
-        merged = config._merge_tables({'token': {'$file': 'old'}}, {'token': {'$file': 'new'}})
-        self.assertEqual(merged, {'token': {'$file': 'new'}})
-        self.assertEqual(config._file_values({'$file': '~/token'}, Path('/unused')),
-                         {'$file': str(Path.home() / 'token')})
+        merged = config._merge_tables(
+            {"token": {"$file": "old"}}, {"token": {"$file": "new"}}
+        )
+        self.assertEqual(merged, {"token": {"$file": "new"}})
+        self.assertEqual(
+            config._file_values({"$file": "~/token"}, Path("/unused")),
+            {"$file": str(Path.home() / "token")},
+        )

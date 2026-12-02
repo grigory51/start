@@ -39,16 +39,17 @@ SEED_ENV_KEY = "CLAUDE_CODE_PLUGIN_SEED_DIR"
 
 # --- sidecar ------------------------------------------------------------------
 
+
 def _empty_sidecar() -> dict:
     """Пустой манифест: по разделу — список/набор наших под-ключей."""
     return {
-        "enabledPlugins": [],         # ["plugin@mp", ...]
+        "enabledPlugins": [],  # ["plugin@mp", ...]
         "extraKnownMarketplaces": [],  # ["mp", ...]
-        "mcpServers": [],             # legacy: наши MCP в settings.json (мёртвый ключ, чистим)
-        "claudeJsonMcpServers": [],   # ["name", ...] — наши MCP в ~/.claude.json (user-scope)
-        "hookCommands": [],           # ["bash \"...notify.sh\"", ...] — сигнатуры наших hook-команд
-        "env": [],                    # ["CLAUDE_CODE_PLUGIN_SEED_DIR"]
-        "statusLine": False,          # владеем ли мы settings.statusLine
+        "mcpServers": [],  # legacy: наши MCP в settings.json (мёртвый ключ, чистим)
+        "claudeJsonMcpServers": [],  # ["name", ...] — наши MCP в ~/.claude.json (user-scope)
+        "hookCommands": [],  # ["bash \"...notify.sh\"", ...] — сигнатуры наших hook-команд
+        "env": [],  # ["CLAUDE_CODE_PLUGIN_SEED_DIR"]
+        "statusLine": False,  # владеем ли мы settings.statusLine
     }
 
 
@@ -68,6 +69,7 @@ def _load_sidecar() -> dict:
 
 
 # --- фрагмент (что хотим иметь) -----------------------------------------------
+
 
 def build_fragment(plugins: list[config.Plugin]) -> dict:
     """Собрать managed-фрагмент из текущего config.toml + seed.
@@ -122,15 +124,17 @@ def _build_hooks_fragment() -> dict:
         name = Path(path).name
         for ev in events:
             cmd = (
-                f'START_AI_PLATFORM=claude START_AI_EVENT={ev} '
+                f"START_AI_PLATFORM=claude START_AI_EVENT={ev} "
                 f'bash "{CLAUDE_DIR / "hooks" / name}"'
             )
             by_event.setdefault(ev, []).append(
-                {"hooks": [{"type": "command", "command": cmd, "timeout": 5}]})
+                {"hooks": [{"type": "command", "command": cmd, "timeout": 5}]}
+            )
     return by_event
 
 
 # --- merge --------------------------------------------------------------------
+
 
 def _read_settings() -> dict:
     if not SETTINGS.is_file():
@@ -193,9 +197,13 @@ def merge_into_settings(plugins: list[config.Plugin], *, dry_run: bool = False) 
 
     new_sidecar = _empty_sidecar()
     new_sidecar["enabledPlugins"] = merge_dict(
-        "enabledPlugins", frag["enabledPlugins"], prev["enabledPlugins"])
+        "enabledPlugins", frag["enabledPlugins"], prev["enabledPlugins"]
+    )
     new_sidecar["extraKnownMarketplaces"] = merge_dict(
-        "extraKnownMarketplaces", frag["extraKnownMarketplaces"], prev["extraKnownMarketplaces"])
+        "extraKnownMarketplaces",
+        frag["extraKnownMarketplaces"],
+        prev["extraKnownMarketplaces"],
+    )
     # Legacy: ранее MCP ошибочно писались в settings.json mcpServers (CC их не читает).
     # frag без mcpServers → merge_dict с {} вычистит наши прошлые settings-записи.
     new_sidecar["mcpServers"] = merge_dict("mcpServers", {}, prev["mcpServers"])
@@ -263,7 +271,9 @@ def merge_into_settings(plugins: list[config.Plugin], *, dry_run: bool = False) 
     new_sidecar["hookCommands"] = new_sigs
 
     # --- user-scope MCP → ~/.claude.json (CC не читает MCP из settings.json) ---
-    mcp_errors, mcp_owned = claude.merge_mcp(prev["claudeJsonMcpServers"], dry_run=dry_run)
+    mcp_errors, mcp_owned = claude.merge_mcp(
+        prev["claudeJsonMcpServers"], dry_run=dry_run
+    )
     new_sidecar["claudeJsonMcpServers"] = mcp_owned
 
     # Sidecar мог устареть, даже если в settings нечего менять: напр. CC сам записал
@@ -293,7 +303,11 @@ def merge_into_settings(plugins: list[config.Plugin], *, dry_run: bool = False) 
     if changes:
         SETTINGS.write_text(json.dumps(cur, indent=2, ensure_ascii=False) + "\n")
     SIDECAR.write_text(json.dumps(new_sidecar, indent=2, ensure_ascii=False) + "\n")
-    tail = f"записано ({len(set(changes))} изм.), бэкап settings.json.bak, " if changes else ""
+    tail = (
+        f"записано ({len(set(changes))} изм.), бэкап settings.json.bak, "
+        if changes
+        else ""
+    )
     print(f"  {tail}sidecar обновлён.")
     print()
     return mcp_errors
@@ -332,8 +346,11 @@ def remove_managed(*, dry_run: bool = False) -> int:
     hooks_node = cur.get("hooks")
     if isinstance(hooks_node, dict):
         for ev in list(hooks_node.keys()):
-            kept = [g for g in hooks_node[ev]
-                    if not ({h.get("command") for h in g.get("hooks", [])} & sigs)]
+            kept = [
+                g
+                for g in hooks_node[ev]
+                if not ({h.get("command") for h in g.get("hooks", [])} & sigs)
+            ]
             if len(kept) != len(hooks_node[ev]):
                 removed.append(f"hooks[{ev}]")
             if kept:

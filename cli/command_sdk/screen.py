@@ -1,4 +1,5 @@
 """Общий Textual-экран для команд, реализующих контракт SDK."""
+
 from __future__ import annotations
 
 import asyncio
@@ -8,15 +9,31 @@ from datetime import datetime
 
 from rich.text import Text
 from textual import work
-from textual.events import Key
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
+from textual.events import Key
 from textual.screen import ModalScreen, Screen
-from textual.widgets import DataTable, Input, Label, LoadingIndicator, Select, Static, TextArea
+from textual.widgets import (
+    DataTable,
+    Input,
+    Label,
+    LoadingIndicator,
+    Select,
+    Static,
+    TextArea,
+)
 
 from .. import config
-from . import Provider, RowAction, RowDetails, RowPrompt, RowTable, TableSnapshot, TaskContext
+from . import (
+    Provider,
+    RowAction,
+    RowDetails,
+    RowPrompt,
+    RowTable,
+    TableSnapshot,
+    TaskContext,
+)
 
 
 class RowDetailsScreen(ModalScreen[None]):
@@ -37,7 +54,12 @@ class RowDetailsScreen(ModalScreen[None]):
     def compose(self) -> ComposeResult:
         with Vertical(id="details-panel"):
             yield Static(self.details.title, markup=False)
-            yield TextArea(self.details.text, read_only=True, soft_wrap=True, show_line_numbers=False)
+            yield TextArea(
+                self.details.text,
+                read_only=True,
+                soft_wrap=True,
+                show_line_numbers=False,
+            )
             yield Static(self.action_hint(), id="details-status", markup=False)
 
     def on_mount(self) -> None:
@@ -48,7 +70,9 @@ class RowDetailsScreen(ModalScreen[None]):
         self.dismiss(None)
 
     def action_hint(self) -> str:
-        return "Esc / q — назад" + "".join(f" · {action.key} — {action.label}" for action in self.details.actions)
+        return "Esc / q — назад" + "".join(
+            f" · {action.key} — {action.label}" for action in self.details.actions
+        )
 
     async def on_key(self, event: Key) -> None:
         for action in self.details.actions:
@@ -84,7 +108,9 @@ class ConfirmActionScreen(ModalScreen[bool]):
         self.message = message
 
     def compose(self) -> ComposeResult:
-        yield Static(self.message + "\n\ny — подтвердить · Esc — отменить", markup=False)
+        yield Static(
+            self.message + "\n\ny — подтвердить · Esc — отменить", markup=False
+        )
 
     def action_confirm(self) -> None:
         self.dismiss(True)
@@ -160,10 +186,18 @@ class TaskTableScreen(Screen[None]):
                 with Vertical(classes="task-filter"):
                     yield Label(field.label, markup=False)
                     if field.options:
-                        yield Select([(value, value) for value in field.options],
-                                     value=field.default, allow_blank=False, id=f"filter-{field.name}")
+                        yield Select(
+                            [(value, value) for value in field.options],
+                            value=field.default,
+                            allow_blank=False,
+                            id=f"filter-{field.name}",
+                        )
                     else:
-                        yield Input(value=field.default, placeholder="Все", id=f"filter-{field.name}")
+                        yield Input(
+                            value=field.default,
+                            placeholder="Все",
+                            id=f"filter-{field.name}",
+                        )
         yield DataTable(id="task-data", cursor_type="row", zebra_stripes=True)
         yield LoadingIndicator(id="task-loading")
         yield Static("", id="task-status", markup=False)
@@ -216,7 +250,9 @@ class TaskTableScreen(Screen[None]):
             if changed:
                 table.add_columns(*(Text(label) for label in snapshot.columns))
                 self.columns = snapshot.columns
-            table.add_rows(tuple(Text(str(cell)) for cell in row) for row in snapshot.rows)
+            table.add_rows(
+                tuple(Text(str(cell)) for cell in row) for row in snapshot.rows
+            )
             if snapshot.rows:
                 table.move_cursor(row=min(cursor, len(snapshot.rows) - 1))
                 table.scroll_to(scroll.x, scroll.y, animate=False)
@@ -250,10 +286,9 @@ class TaskTableScreen(Screen[None]):
         self.dismiss(None)
 
     def on_key(self, event: Key) -> None:
-        if event.key != "enter" and self.start_row_action(event.key):
-            event.stop()
-            event.prevent_default()
-        elif event.key != "enter" and self.start_table_action(event.key):
+        if event.key != "enter" and (
+            self.start_row_action(event.key) or self.start_table_action(event.key)
+        ):
             event.stop()
             event.prevent_default()
 
@@ -263,11 +298,22 @@ class TaskTableScreen(Screen[None]):
 
     def start_row_action(self, key: str) -> bool:
         table = self.query_one(DataTable)
-        if not table.has_focus or self.action_running or not self.snapshot or not self.snapshot.rows:
+        if (
+            not table.has_focus
+            or self.action_running
+            or not self.snapshot
+            or not self.snapshot.rows
+        ):
             return False
         for action in self.snapshot.actions:
             if key == action.key:
-                row = dict(zip(self.snapshot.columns, self.snapshot.rows[table.cursor_row]))
+                row = dict(
+                    zip(
+                        self.snapshot.columns,
+                        self.snapshot.rows[table.cursor_row],
+                        strict=True,
+                    )
+                )
                 self.start_action(action, row)
                 return True
         return False
@@ -318,7 +364,9 @@ async def present_action(
                 await screen.app.push_screen_wait(RowDetailsScreen(result, context))
                 return
             if isinstance(result, RowTable):
-                await screen.app.push_screen_wait(TaskTableScreen(result.task, result.provider))
+                await screen.app.push_screen_wait(
+                    TaskTableScreen(result.task, result.provider)
+                )
                 return
             if isinstance(result, RowPrompt):
                 value = await screen.app.push_screen_wait(RowPromptScreen(result))

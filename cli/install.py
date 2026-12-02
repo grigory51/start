@@ -16,8 +16,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from . import adapters, config
-from . import plugins
+from . import adapters, config, plugins
 from .config import REPO_DIR
 
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_HOME", Path.home() / ".claude"))
@@ -34,6 +33,7 @@ def _plural(n: int, one: str, few: str, many: str) -> str:
 
 
 # --- вывод --------------------------------------------------------------------
+
 
 class Ctx:
     def __init__(self, dry_run: bool, force: bool) -> None:
@@ -54,6 +54,7 @@ class Ctx:
 
 # --- линковка -----------------------------------------------------------------
 
+
 def _backup_or_skip(ctx: Ctx, dst: Path, kind: str) -> bool:
     """dst существует и это НЕ наш symlink. True если место освобождено."""
     if ctx.force:
@@ -65,8 +66,15 @@ def _backup_or_skip(ctx: Ctx, dst: Path, kind: str) -> bool:
     return False
 
 
-def link(ctx: Ctx, src: Path, dst: Path, *, kind: str = "",
-         assume_absent: bool = False, quiet: bool = False) -> str:
+def link(
+    ctx: Ctx,
+    src: Path,
+    dst: Path,
+    *,
+    kind: str = "",
+    assume_absent: bool = False,
+    quiet: bool = False,
+) -> str:
     """Поставить symlink dst -> src. kind: '' для файла/скила, '/' для папки.
 
     assume_absent: считать dst отсутствующим (для dry-run после запланированной,
@@ -116,10 +124,13 @@ def _symlink(src: Path, dst: Path) -> None:
 
 
 def _is_ours(p: Path) -> bool:
-    return any(p.resolve().is_relative_to(root) for root in (REPO_DIR, adapters.data_dir()))
+    return any(
+        p.resolve().is_relative_to(root) for root in (REPO_DIR, adapters.data_dir())
+    )
 
 
 # --- миграция folder-symlink -> реальная папка --------------------------------
+
 
 def ensure_real_dir(ctx: Ctx, dst: Path) -> tuple[bool, bool]:
     """Гарантировать, что dst — реальная папка под per-skill линки.
@@ -142,7 +153,10 @@ def ensure_real_dir(ctx: Ctx, dst: Path) -> tuple[bool, bool]:
             migrated = True
         elif ctx.force:
             ctx.say(f"  ~ {name}/ — чужой symlink, бэкап в {name}.bak")
-            ctx.do(f"mv {dst} {dst.name}.bak", lambda: dst.replace(dst.with_name(name + ".bak")))
+            ctx.do(
+                f"mv {dst} {dst.name}.bak",
+                lambda: dst.replace(dst.with_name(name + ".bak")),
+            )
             migrated = True
         else:
             ctx.say(f"  ! {name}/ — чужой symlink, пропуск (--force)")
@@ -164,9 +178,15 @@ def _section(ctx: Ctx, title: str) -> None:
     ctx.say()
 
 
-def run_install(*, dry_run: bool = False, force: bool = False, quiet: bool = False,
-                skip_seed: bool = False, skip_settings: bool = False,
-                only: str | None = None) -> int:
+def run_install(
+    *,
+    dry_run: bool = False,
+    force: bool = False,
+    quiet: bool = False,
+    skip_seed: bool = False,
+    skip_settings: bool = False,
+    only: str | None = None,
+) -> int:
     """Разложить плагины (seed) + symlink'и + смержить settings. Возвращает число ошибок.
 
     Два домена, разделённые в выводе заголовками:
@@ -186,8 +206,8 @@ def run_install(*, dry_run: bool = False, force: bool = False, quiet: bool = Fal
     (быстрый toggle loose из UI). only: "claude" | "files" — гонять только один домен
     (None = оба).
     """
-    from .ai import claude
     from . import files, settings
+    from .ai import claude
 
     do_claude = only in (None, "ai", "ai:claude")
     do_codex = only in (None, "ai", "ai:codex")
@@ -202,7 +222,9 @@ def run_install(*, dry_run: bool = False, force: bool = False, quiet: bool = Fal
     ctx = Ctx(dry_run, force)
     if not quiet:
         ctx.say(f"Репо:        {REPO_DIR}")
-        ctx.say(f"Назначение:  {CLAUDE_DIR}  |  ~/.codex + ~/.agents  |  Kimi Code  |  $HOME")
+        ctx.say(
+            f"Назначение:  {CLAUDE_DIR}  |  ~/.codex + ~/.agents  |  Kimi Code  |  $HOME"
+        )
         if ctx.dry_run:
             ctx.say("(dry-run: изменения не применяются)")
         ctx.say()
@@ -234,7 +256,8 @@ def run_install(*, dry_run: bool = False, force: bool = False, quiet: bool = Fal
         _section(ctx, "Claude")
         # 1. Плагины → seed (включённые [[plugins]] собираются самим claude CLI).
         plugin_list = [
-            plugin for plugin in config.load_plugins()
+            plugin
+            for plugin in config.load_plugins()
             if adapters.supports(plugin, "claude")
         ]
         if not skip_seed:

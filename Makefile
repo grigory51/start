@@ -1,15 +1,23 @@
-.PHONY: up ai ai\:claude ai\:codex ai\:kimi files manage seed settings
+.PHONY: up ai ai\:claude ai\:codex ai\:kimi files manage seed settings lint format
 
 # Флаги для start пробрасываются после `--`, напр.:
 #   make up -- --force
 #   make ai:claude -- --dry-run
 # Всё, что не имя цели, попадает в ARGS и уходит в команду; лишние goals гасятся
 # no-op правилом ниже, чтобы make не ругался «No rule to make target».
-ARGS := $(filter-out up ai ai:claude ai:codex ai:kimi files manage seed settings,$(MAKECMDGOALS))
+ARGS := $(filter-out up ai ai:claude ai:codex ai:kimi files manage seed settings lint format,$(MAKECMDGOALS))
 
 # START — обёртка запуска CLI: сама выбирает uv, а без него поднимает локальный .venv
 # (см. scripts/run.sh). Чтобы `make …` работал и на машинах без uv (напр. Debian-нетбук).
 START := ./scripts/run.sh
+
+lint:
+	uv run ruff check cli tests scripts
+	uv run ruff format --check cli tests scripts
+
+format:
+	uv run ruff check --fix cli tests scripts
+	uv run ruff format cli tests scripts
 
 # up — полная синхронизация обоих доменов: Claude + Files.
 up:

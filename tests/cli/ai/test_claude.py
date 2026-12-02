@@ -25,17 +25,26 @@ class ClaudePluginSkillTests(unittest.TestCase):
                     f"---\nname: {name}\ndescription: Demo\n---\n\nDemo\n"
                 )
             plugin = config.Plugin(
-                path=source, source="plugin", marketplace="personal",
-                plugin="plugin", enabled=True, platforms=("codex",),
+                path=source,
+                source="plugin",
+                marketplace="personal",
+                plugin="plugin",
+                enabled=True,
+                platforms=("codex",),
                 platform_paths={"codex": source},
             )
             destination = root / "claude"
             with (
                 patch.object(claude, "CLAUDE_DIR", destination),
                 patch.object(install, "REPO_DIR", root / "repo"),
-                patch.object(config, "load", return_value=SimpleNamespace(
-                    enabled_skills=[], warnings=[],
-                )),
+                patch.object(
+                    config,
+                    "load",
+                    return_value=SimpleNamespace(
+                        enabled_skills=[],
+                        warnings=[],
+                    ),
+                ),
                 patch.object(config, "load_plugins", return_value=[plugin]),
             ):
                 ctx = install.Ctx(dry_run=False, force=False)
@@ -44,12 +53,15 @@ class ClaudePluginSkillTests(unittest.TestCase):
                 for name in ("game", "ios"):
                     installed = destination / "skills" / name / "SKILL.md"
                     self.assertEqual(
-                        installed.resolve(), source / "skills" / name / "SKILL.md",
+                        installed.resolve(),
+                        source / "skills" / name / "SKILL.md",
                     )
                 plugin.exclude_skills = ("ios",)
                 claude.install_skills(ctx)
                 self.assertFalse((destination / "skills" / "ios").exists())
-                self.assertTrue((destination / "skills" / "game" / "SKILL.md").is_file())
+                self.assertTrue(
+                    (destination / "skills" / "game" / "SKILL.md").is_file()
+                )
                 plugin.exclude_skills = ()
                 claude.install_skills(ctx)
                 self.assertTrue((destination / "skills" / "ios" / "SKILL.md").is_file())
@@ -63,7 +75,9 @@ class ClaudePluginSkillTests(unittest.TestCase):
 class ClaudeMcpTests(unittest.TestCase):
     def test_claude_mcp_only_includes_servers_enabled_for_claude(self) -> None:
         shared = config.McpServer("shared", True, {"command": "shared"})
-        kimi = config.McpServer("personal", True, {"command": "personal"}, platforms=("kimi",))
+        kimi = config.McpServer(
+            "personal", True, {"command": "personal"}, platforms=("kimi",)
+        )
         with patch.object(config, "load_mcp", return_value=([shared, kimi], [])):
             self.assertEqual(
                 claude.build_mcp_fragment(),

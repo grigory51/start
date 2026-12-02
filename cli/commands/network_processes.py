@@ -1,4 +1,5 @@
 """Сеть по приложениям: процессы и соединения из CSV nettop на macOS."""
+
 from __future__ import annotations
 
 import csv
@@ -24,7 +25,9 @@ def _process_and_pid(value: str) -> tuple[str, str]:
 def parse_nettop_csv(stdout: str) -> TableSnapshot:
     """Разобрать CSV nettop с process-id в безымянной первой колонке."""
     source_rows = [
-        row for row in csv.reader(StringIO(stdout)) if any(value.strip() for value in row)
+        row
+        for row in csv.reader(StringIO(stdout))
+        if any(value.strip() for value in row)
     ]
     header_index = next(
         (
@@ -44,7 +47,7 @@ def parse_nettop_csv(stdout: str) -> TableSnapshot:
     header = {_nettop_key(value): index for index, value in enumerate(header_row)}
     rows: list[tuple[str, ...]] = []
     process = pid = ""
-    for source in source_rows[header_index + 1:]:
+    for source in source_rows[header_index + 1 :]:
         if not source or len(source) != len(header_row):
             continue
         values = {name: source[index].strip() for name, index in header.items()}
@@ -71,9 +74,7 @@ def parse_nettop_csv(stdout: str) -> TableSnapshot:
     return TableSnapshot(columns=NETWORK_COLUMNS, rows=rows)
 
 
-async def snapshot(
-    context: TaskContext, filters: dict[str, str]
-) -> TableSnapshot:
+async def snapshot(context: TaskContext, filters: dict[str, str]) -> TableSnapshot:
     """Снять один CSV sample nettop без запуска его curses-интерфейса."""
     protocol = filters.get("protocol", "tcp").strip().lower() or "tcp"
     if protocol not in {"tcp", "udp", "all"}:

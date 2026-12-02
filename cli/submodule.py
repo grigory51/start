@@ -37,7 +37,7 @@ _SUBDIR_CANDIDATES = ["", "skills"]
 class AddResult:
     ok: bool
     message: str
-    source_path: str = ""    # rel-путь источника в config.toml (contrib/<name>[/sub])
+    source_path: str = ""  # rel-путь источника в config.toml (contrib/<name>[/sub])
     submodule_path: str = ""  # rel-путь сабмодуля (contrib/<name>)
     install_errors: int = 0
 
@@ -45,7 +45,7 @@ class AddResult:
 def name_from_url(url: str) -> str:
     """basename URL без .git. git@host:owner/repo.git → repo; .../repo → repo."""
     tail = re.split(r"[/:]", url.rstrip("/"))[-1]
-    return tail[:-4] if tail.endswith(".git") else tail
+    return tail.removesuffix(".git")
 
 
 def _has_skill_dirs(d: Path) -> bool:
@@ -104,12 +104,16 @@ def add_submodule(
     sub_path = CONTRIB / name
     sub_rel = f"contrib/{name}"
     if sub_path.exists():
-        return AddResult(False, f"{sub_rel} уже существует — выберите другое имя (--name)")
+        return AddResult(
+            False, f"{sub_rel} уже существует — выберите другое имя (--name)"
+        )
 
     # 1. git submodule add
     proc = subprocess.run(
         ["git", "submodule", "add", url, sub_rel],
-        cwd=REPO_DIR, capture_output=True, text=True,
+        cwd=REPO_DIR,
+        capture_output=True,
+        text=True,
     )
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout).strip()
@@ -137,13 +141,20 @@ def add_submodule(
         detected, matches = detect_skills_subdir(sub_path)
         if detected is None:
             if not matches:
-                hint = ("скилы (папки с SKILL.md) не найдены ни в корне, ни в ./skills. "
-                        "Укажите подпапку вручную (--skills-subdir) или '' для корня.")
+                hint = (
+                    "скилы (папки с SKILL.md) не найдены ни в корне, ни в ./skills. "
+                    "Укажите подпапку вручную (--skills-subdir) или '' для корня."
+                )
             else:
-                hint = (f"несколько кандидатов со скилами: {matches}. "
-                        f"Укажите нужную через --skills-subdir.")
-            return AddResult(False, f"{sub_rel} добавлен, но источник не определён: {hint}",
-                             submodule_path=sub_rel)
+                hint = (
+                    f"несколько кандидатов со скилами: {matches}. "
+                    f"Укажите нужную через --skills-subdir."
+                )
+            return AddResult(
+                False,
+                f"{sub_rel} добавлен, но источник не определён: {hint}",
+                submodule_path=sub_rel,
+            )
         skills_subdir = detected
 
     skills_subdir = skills_subdir.strip().strip("/")

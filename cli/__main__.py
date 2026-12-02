@@ -45,6 +45,7 @@ def _cmd_seed(args: argparse.Namespace) -> int:
 
 def _cmd_manage(args: argparse.Namespace) -> int:
     from .manage import run_manage  # Textual загружается только при открытии TUI.
+
     return run_manage(target=args.section)
 
 
@@ -73,28 +74,51 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd")
     ap.set_defaults(func=_cmd_manage, section=None)
 
-    up = sub.add_parser("up", help="синхронизация: сабмодули + плагины (seed) + symlink'и + settings")
-    up.add_argument("--dry-run", action="store_true", help="показать план без изменений")
-    up.add_argument("--force", action="store_true",
-                    help="перезаписать чужие файлы/симлинки (с бэкапом .bak)")
-    up.add_argument("--no-submodules", action="store_true",
-                    help="пропустить git submodule update")
-    up.add_argument("--no-seed", action="store_true",
-                    help="пропустить сборку plugin seed")
-    up.add_argument("--no-settings", action="store_true",
-                    help="пропустить синхронизацию настроек")
-    up.add_argument("--only", choices=["ai", "ai:claude", "ai:codex", "ai:kimi", "files"], default=None,
-                    help="гонять AI целиком, отдельный backend или files")
+    up = sub.add_parser(
+        "up", help="синхронизация: сабмодули + плагины (seed) + symlink'и + settings"
+    )
+    up.add_argument(
+        "--dry-run", action="store_true", help="показать план без изменений"
+    )
+    up.add_argument(
+        "--force",
+        action="store_true",
+        help="перезаписать чужие файлы/симлинки (с бэкапом .bak)",
+    )
+    up.add_argument(
+        "--no-submodules", action="store_true", help="пропустить git submodule update"
+    )
+    up.add_argument(
+        "--no-seed", action="store_true", help="пропустить сборку plugin seed"
+    )
+    up.add_argument(
+        "--no-settings", action="store_true", help="пропустить синхронизацию настроек"
+    )
+    up.add_argument(
+        "--only",
+        choices=["ai", "ai:claude", "ai:codex", "ai:kimi", "files"],
+        default=None,
+        help="гонять AI целиком, отдельный backend или files",
+    )
     up.set_defaults(func=_cmd_up)
 
-    st = sub.add_parser("settings", help="merge managed-ключей в ~/.claude/settings.json (sidecar)")
+    st = sub.add_parser(
+        "settings", help="merge managed-ключей в ~/.claude/settings.json (sidecar)"
+    )
     st.add_argument("--dry-run", action="store_true", help="показать diff без записи")
-    st.add_argument("--remove", action="store_true",
-                    help="удалить managed-ключи по sidecar (чужое не трогается)")
+    st.add_argument(
+        "--remove",
+        action="store_true",
+        help="удалить managed-ключи по sidecar (чужое не трогается)",
+    )
     st.set_defaults(func=_cmd_settings)
 
-    sd = sub.add_parser("seed", help="пересобрать plugin seed (.seed/) + merge settings")
-    sd.add_argument("--dry-run", action="store_true", help="показать план без изменений")
+    sd = sub.add_parser(
+        "seed", help="пересобрать plugin seed (.seed/) + merge settings"
+    )
+    sd.add_argument(
+        "--dry-run", action="store_true", help="показать план без изменений"
+    )
     sd.set_defaults(func=_cmd_seed)
 
     for section in M_TARGETS:
@@ -104,21 +128,32 @@ def build_parser() -> argparse.ArgumentParser:
 
     addsub = sub.add_parser(
         "add-submodule",
-        help="добавить git-сабмодуль в contrib/ и зарегистрировать source в config.toml")
+        help="добавить git-сабмодуль в contrib/ и зарегистрировать source в config.toml",
+    )
     addsub.add_argument("url", help="URL git-репозитория со скилами")
     addsub.add_argument("--name", help="имя папки в contrib/ (по умолчанию из URL)")
-    addsub.add_argument("--skills-subdir", default=None,
-                        help="подпапка со скилами относительно корня сабмодуля "
-                             "(по умолчанию автодетект; '' = корень)")
-    addsub.add_argument("--no-install", action="store_true",
-                        help="не раскладывать symlink'и после добавления")
+    addsub.add_argument(
+        "--skills-subdir",
+        default=None,
+        help="подпапка со скилами относительно корня сабмодуля "
+        "(по умолчанию автодетект; '' = корень)",
+    )
+    addsub.add_argument(
+        "--no-install",
+        action="store_true",
+        help="не раскладывать symlink'и после добавления",
+    )
     addsub.set_defaults(func=_cmd_add_submodule)
 
     comp = sub.add_parser(
         "completion",
-        help="сгенерировать scripts/start-completion.bash из CLI (единый источник)")
-    comp.add_argument("--check", action="store_true",
-                      help="не писать, только проверить актуальность (rc=1 если устарел)")
+        help="сгенерировать scripts/start-completion.bash из CLI (единый источник)",
+    )
+    comp.add_argument(
+        "--check",
+        action="store_true",
+        help="не писать, только проверить актуальность (rc=1 если устарел)",
+    )
     comp.set_defaults(func=_cmd_completion)
 
     return ap

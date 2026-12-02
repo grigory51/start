@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.request import Request, urlopen
 
-
 BASE_URL = "http://172.22.222.30:80"
 POLL_SECONDS = 15
 NOZZLE_LIMIT = 50.0
@@ -73,10 +72,12 @@ def api(path: str, payload: dict[str, str] | None = None) -> Any:
 
 
 def read_snapshot() -> Snapshot:
-    return Snapshot.from_result(api(
-        "/printer/objects/query?print_stats&virtual_sdcard&pause_resume"
-        "&extruder&heater_bed&output_pin%20power"
-    ))
+    return Snapshot.from_result(
+        api(
+            "/printer/objects/query?print_stats&virtual_sdcard&pause_resume"
+            "&extruder&heater_bed&output_pin%20power"
+        )
+    )
 
 
 def check_same_print(previous: Snapshot, current: Snapshot) -> None:
@@ -86,15 +87,21 @@ def check_same_print(previous: Snapshot, current: Snapshot) -> None:
         or current.eventtime <= previous.eventtime
         or (previous.state == "complete" and current.state != "complete")
     ):
-        raise RuntimeError("Задание изменилось или Klipper перезапущен. Выключение отменено.")
+        raise RuntimeError(
+            "Задание изменилось или Klipper перезапущен. Выключение отменено."
+        )
     if current.state not in ("printing", "paused", "complete"):
-        raise RuntimeError(f"Печать не завершена успешно: {current.state}. Выключение отменено.")
+        raise RuntimeError(
+            f"Печать не завершена успешно: {current.state}. Выключение отменено."
+        )
 
 
 def main() -> None:
     previous = read_snapshot()
     if previous.state not in ("printing", "paused") or not previous.filename:
-        raise RuntimeError("Запустите скрипт во время нужной печати. Питание не изменено.")
+        raise RuntimeError(
+            "Запустите скрипт во время нужной печати. Питание не изменено."
+        )
     print(f"Ожидание завершения: {previous.filename}", flush=True)
     cool_checks = 0
     while True:
@@ -113,7 +120,9 @@ def main() -> None:
             final = read_snapshot()
             check_same_print(current, final)
             if final.power != 1 or not final.ready_to_power_off():
-                raise RuntimeError("Состояние перед выключением изменилось. Выключение отменено.")
+                raise RuntimeError(
+                    "Состояние перед выключением изменилось. Выключение отменено."
+                )
             print(f"Отправка: {POWER_OFF}", flush=True)
             result = api("/printer/gcode/script", {"script": POWER_OFF})
             if result != "ok":

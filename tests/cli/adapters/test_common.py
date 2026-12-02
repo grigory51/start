@@ -10,7 +10,9 @@ from cli.adapters import common
 
 
 class AgentSkillWarningTests(unittest.TestCase):
-    def test_agent_skill_warnings_accept_enabled_and_qualified_plugin_skills(self) -> None:
+    def test_agent_skill_warnings_accept_enabled_and_qualified_plugin_skills(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             source = root / "agent.md"
@@ -66,7 +68,9 @@ class AgentSkillWarningTests(unittest.TestCase):
                 '{"skills":"./skills"}'
             )
             (plugin_root / "skills" / "duplicate").mkdir(parents=True)
-            (plugin_root / "skills" / "duplicate" / "SKILL.md").write_text("# Duplicate\n")
+            (plugin_root / "skills" / "duplicate" / "SKILL.md").write_text(
+                "# Duplicate\n"
+            )
             plugin = config.Plugin(
                 path=plugin_root,
                 source="plugin",
@@ -103,7 +107,7 @@ class AgentSkillWarningTests(unittest.TestCase):
             cfg = root / "config.toml"
             cfg.write_text('[[ai.skills]]\npath = "skills"\nenabled = ["*"]\n')
             local = root / "config.local.toml"
-            local.write_text('[local.ai.skills]\nskills = []\n')
+            local.write_text("[local.ai.skills]\nskills = []\n")
             with (
                 patch.object(config, "REPO_DIR", root),
                 patch.object(config, "CONFIG", cfg),
@@ -149,13 +153,19 @@ class AgentSkillWarningTests(unittest.TestCase):
                 config,
                 "load_codex_flags",
                 side_effect=lambda section: (
-                    {"demo": False} if section == "skills" else {"plugin@personal": False}
+                    {"demo": False}
+                    if section == "skills"
+                    else {"plugin@personal": False}
                 ),
             ):
                 warnings = adapters.agent_skill_warnings(
                     config.Agent(name="agent", path=source),
                     "codex",
-                    [config.Skill(name="demo", path=skill_root, source="skills", enabled=True)],
+                    [
+                        config.Skill(
+                            name="demo", path=skill_root, source="skills", enabled=True
+                        )
+                    ],
                     [plugin],
                 )
             self.assertEqual(

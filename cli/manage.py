@@ -38,13 +38,22 @@ from textual.binding import Binding
 from textual.containers import Container, Horizontal, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import (
-    Button, Checkbox, ContentSwitcher, DataTable, Footer, Header, Input, Markdown,
-    Static, TabbedContent, TabPane,
+    Button,
+    Checkbox,
+    ContentSwitcher,
+    DataTable,
+    Footer,
+    Header,
+    Input,
+    Markdown,
+    Static,
+    TabbedContent,
+    TabPane,
 )
 
 from . import config
-from .command_sdk.screen import TaskTableScreen
 from .command_sdk import load_provider
+from .command_sdk.screen import TaskTableScreen
 from .sections import M_TARGETS
 from .submodule import add_submodule
 from .up import run_up
@@ -76,8 +85,9 @@ def _as_json_block(raw: str) -> str:
     return f"```json\n{pretty}\n```"
 
 
-def _state_cells(enabled: bool, enabled_base: bool,
-                 enabled_local: bool | None) -> tuple[str, str, str]:
+def _state_cells(
+    enabled: bool, enabled_base: bool, enabled_local: bool | None
+) -> tuple[str, str, str]:
     """Три ячейки статуса строки: лампочка (итог) + глобально + локально.
 
     Лампочка 💡/○ — эффективный статус (итог с учётом оверрайда). «Гл» — значение
@@ -102,9 +112,11 @@ def _clear_plugin_flag(plugin: str) -> None:
     сразу, а не висел до перезапуска сессии (которая бы его и так не переписала).
     ponytail: имя флага — конвенция .<plugin>-active, эвристика; symlink/чужое не трогаем.
     """
-    base = Path(os.environ.get("CLAUDE_CONFIG_DIR")
-                or os.environ.get("CLAUDE_HOME")
-                or Path.home() / ".claude")
+    base = Path(
+        os.environ.get("CLAUDE_CONFIG_DIR")
+        or os.environ.get("CLAUDE_HOME")
+        or Path.home() / ".claude"
+    )
     flag = base / f".{plugin}-active"
     try:
         if flag.is_file() and not flag.is_symlink():
@@ -120,11 +132,15 @@ class ContentScreen(ModalScreen):
         Binding("escape,q,enter", "dismiss", "Close", show=True),
     ]
 
-    def __init__(self, title: str, path: Path | None = None, *, text: str | None = None) -> None:
+    def __init__(
+        self, title: str, path: Path | None = None, *, text: str | None = None
+    ) -> None:
         super().__init__()
         self._title = title
         self._path = path
-        self._text = text  # альтернатива path: показать готовый текст (напр. JSON-спека MCP)
+        self._text = (
+            text  # альтернатива path: показать готовый текст (напр. JSON-спека MCP)
+        )
 
     def compose(self) -> ComposeResult:
         if self._text is not None:
@@ -144,8 +160,10 @@ class ContentScreen(ModalScreen):
             yield Static(f"[b]{self._title}[/]  [dim]{subtitle}[/]", id="modal-title")
             with VerticalScroll(id="modal-scroll"):
                 yield Markdown(text)
-            yield Static("[dim]Esc / q / Enter — close · ↑↓ PgUp/PgDn — scroll[/]",
-                         id="modal-hint")
+            yield Static(
+                "[dim]Esc / q / Enter — close · ↑↓ PgUp/PgDn — scroll[/]",
+                id="modal-hint",
+            )
 
     def action_dismiss(self, result=None) -> None:
         self.dismiss()
@@ -189,8 +207,9 @@ class AddSubmoduleScreen(ModalScreen):
         name = self.query_one("#sub-name", Input).value.strip() or None
         subdir = self.query_one("#sub-subdir", Input).value.strip()
         # пусто → автодетект (None); заполнено → точное значение.
-        self.dismiss({"url": url, "name": name,
-                      "skills_subdir": subdir if subdir else None})
+        self.dismiss(
+            {"url": url, "name": name, "skills_subdir": subdir if subdir else None}
+        )
 
     def action_cancel(self) -> None:
         self.dismiss(None)
@@ -326,8 +345,11 @@ class AgentsPane(TabPane):
                 table.add_row(f"[b]{a.source}[/]", "", "", height=1)
                 self._row_map.append(None)
                 last_source = a.source
-            table.add_row(f"  {a.name}", _platform_label(a.platforms),
-                          _truncate(a.description, 100))
+            table.add_row(
+                f"  {a.name}",
+                _platform_label(a.platforms),
+                _truncate(a.description, 100),
+            )
             self._row_map.append(a)
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
@@ -376,8 +398,15 @@ class PluginsPane(TabPane):
             lamp, g, loc = _state_cells(p.enabled, p.enabled_base, p.enabled_local)
             ref = p.ref if p.enabled else f"[dim]{p.ref}[/]"
             warn = "[yellow]⚠[/]" if p.session_start_hooks else ""
-            table.add_row(lamp, ref, _platform_label(p.platforms),
-                          g, loc, warn, _truncate(p.description, 55))
+            table.add_row(
+                lamp,
+                ref,
+                _platform_label(p.platforms),
+                g,
+                loc,
+                warn,
+                _truncate(p.description, 55),
+            )
             self._row_map.append(p)
         if self._row_map:
             table.move_cursor(row=min(prev, len(self._row_map) - 1))
@@ -459,10 +488,13 @@ class McpPane(TabPane):
                 g = "[dim]—[/]"
             name = m.name if m.enabled else f"[dim]{m.name}[/]"
             srv = m.server or {}
-            desc = srv.get("command", "") and (srv["command"] + " " + " ".join(srv.get("args", [])))
+            desc = srv.get("command", "") and (
+                srv["command"] + " " + " ".join(srv.get("args", []))
+            )
             desc = desc or srv.get("url", "")
-            table.add_row(lamp, name, _platform_label(m.platforms), g, loc,
-                          _truncate(desc, 55))
+            table.add_row(
+                lamp, name, _platform_label(m.platforms), g, loc, _truncate(desc, 55)
+            )
             self._row_map.append(m)
         if self._row_map:
             table.move_cursor(row=min(prev, len(self._row_map) - 1))
@@ -483,8 +515,12 @@ class McpPane(TabPane):
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         m = self._at_cursor()
         if m is not None:
-            self.app.push_screen(ContentScreen(
-                m.name, text=f"```json\n{json.dumps(m.server or {}, indent=2, ensure_ascii=False)}\n```"))
+            self.app.push_screen(
+                ContentScreen(
+                    m.name,
+                    text=f"```json\n{json.dumps(m.server or {}, indent=2, ensure_ascii=False)}\n```",
+                )
+            )
 
     def action_toggle_local(self) -> None:
         self._toggle(local=True)
@@ -507,7 +543,11 @@ class McpPane(TabPane):
             config.set_mcp_enabled(m.name, enabled=new_enabled)
         verb = "enabled" if new_enabled else "disabled"
         scope = "locally" if local else "globally"
-        masked = " (local override active)" if (not local and m.enabled_local is not None) else ""
+        masked = (
+            " (local override active)"
+            if (not local and m.enabled_local is not None)
+            else ""
+        )
         self._status(f"{m.name} {verb} {scope}{masked} — updating MCP settings…")
         self._merge_worker(f"{m.name} {verb} {scope}{masked}")
 
@@ -521,7 +561,9 @@ class McpPane(TabPane):
 
     def _merge_done(self, what: str, errors: int) -> None:
         if errors:
-            self._status(f"{what}, but with warnings ({errors}). Restart clients.", warn=True)
+            self._status(
+                f"{what}, but with warnings ({errors}). Restart clients.", warn=True
+            )
         else:
             self._status(f"{what} ✓ MCP settings updated. Restart clients.")
         self._reload()
@@ -581,14 +623,19 @@ class SkillsPane(TabPane):
                 # Заголовок-разделитель группы источника. Маркер ◉/◐/○ — все/часть/ни одного.
                 group = by_source[s.source]
                 on = sum(g.enabled for g in group)
-                head = "[green]◉[/]" if on == len(group) else ("○" if on == 0 else "[yellow]◐[/]")
+                head = (
+                    "[green]◉[/]"
+                    if on == len(group)
+                    else ("○" if on == 0 else "[yellow]◐[/]")
+                )
                 table.add_row(head, f"[b]{s.source}[/]", "", "", height=1)
                 self._row_map.append(s.source)
                 last_source = s.source
             mark = "[green]●[/]" if s.enabled else "[dim]○[/]"
             name = f"  {s.name}" if s.enabled else f"  [dim]{s.name}[/]"
-            table.add_row(mark, name, _platform_label(s.platforms),
-                          _truncate(s.description, 80))
+            table.add_row(
+                mark, name, _platform_label(s.platforms), _truncate(s.description, 80)
+            )
             self._row_map.append(s)
 
         if self._row_map:
@@ -627,7 +674,9 @@ class SkillsPane(TabPane):
     def _toggle_skill(self, skill: config.Skill, *, local: bool) -> None:
         new_enabled = not skill.enabled
         if local:
-            config.set_skill_enabled_local(skill.source, skill.name, enabled=new_enabled)
+            config.set_skill_enabled_local(
+                skill.source, skill.name, enabled=new_enabled
+            )
         else:
             config.set_skill_enabled(skill.source, skill.name, enabled=new_enabled)
         verb = "enabled" if new_enabled else "disabled"
@@ -652,7 +701,9 @@ class SkillsPane(TabPane):
         buf = io.StringIO()
         with redirect_stdout(buf):
             # Toggle loose-скила: пересборка seed/merge settings не нужна — быстрый путь.
-            errors = run_up(skip_submodules=True, skip_seed=True, skip_settings=True, quiet=True)
+            errors = run_up(
+                skip_submodules=True, skip_seed=True, skip_settings=True, quiet=True
+            )
         if errors:
             self._status(f"{what}, but install had warnings ({errors})", warn=True)
         else:
@@ -673,8 +724,11 @@ class SkillsPane(TabPane):
     @work(thread=True, exclusive=True)
     def _add_submodule_worker(self, fields: dict) -> None:
         res = add_submodule(
-            fields["url"], name=fields["name"],
-            skills_subdir=fields["skills_subdir"], quiet=True)
+            fields["url"],
+            name=fields["name"],
+            skills_subdir=fields["skills_subdir"],
+            quiet=True,
+        )
         self.app.call_from_thread(self._on_submodule_done, res)
 
     def _on_submodule_done(self, res) -> None:
@@ -748,7 +802,9 @@ class FilesPane(Container):
             target = e.get("target") or "[dim]—[/]"
             ph = e.get("posthook") or ""
             ph_cell = _truncate(ph, 60) if ph else "[dim]—[/]"
-            table.add_row(e["source"], target, e["mode"] if e["target"] else "—", ph_cell)
+            table.add_row(
+                e["source"], target, e["mode"] if e["target"] else "—", ph_cell
+            )
             self._row_map.append(e)
         st = self.query_one("#files-status", Static)
         if warnings:
@@ -848,7 +904,8 @@ class CommandsPane(Container):
 
     def _status(self, msg: str, *, warn: bool = False) -> None:
         self.query_one("#commands-status", Static).update(
-            f"[{'yellow' if warn else 'green'}]{msg}[/]")
+            f"[{'yellow' if warn else 'green'}]{msg}[/]"
+        )
 
     def _at_cursor(self) -> config.Task | None:
         table = self.query_one("#commands-table", DataTable)
@@ -870,16 +927,22 @@ class CommandsPane(Container):
             return
         cmd = t.command
         if cmd is None:
-            self._status(f"{t.title}: no variant for this OS ({sys.platform})", warn=True)
+            self._status(
+                f"{t.title}: no variant for this OS ({sys.platform})", warn=True
+            )
             return
         if t.provider:
             try:
                 provider = load_provider(t.provider)
                 if t.sudo:
                     with self.app.suspend():
-                        rc = subprocess.run(["sudo", "-v"], cwd=config.REPO_DIR).returncode
+                        rc = subprocess.run(
+                            ["sudo", "-v"], cwd=config.REPO_DIR
+                        ).returncode
                     if rc:
-                        self._status(f"{t.title}: sudo отменён или недоступен", warn=True)
+                        self._status(
+                            f"{t.title}: sudo отменён или недоступен", warn=True
+                        )
                         return
                 self.app.push_screen(TaskTableScreen(t, provider))
             except KeyboardInterrupt:
@@ -906,7 +969,10 @@ class CommandsPane(Container):
             prev_sigint = signal.signal(signal.SIGINT, signal.SIG_IGN)
             try:
                 rc = subprocess.run(
-                    cmd, shell=True, cwd=config.REPO_DIR, env=env,
+                    cmd,
+                    shell=True,
+                    cwd=config.REPO_DIR,
+                    env=env,
                     preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
                 ).returncode
                 # Пауза перед возвратом: иначе TUI перерисуется поверх вывода и ошибку/итог
@@ -980,8 +1046,9 @@ class ManagerApp(App):
         Binding("f2", "toggle_domain", "Domain ⇄", show=True),
     ]
 
-    def __init__(self, initial_domain: str = "dom-ai",
-                 initial_tab: str | None = None) -> None:
+    def __init__(
+        self, initial_domain: str = "dom-ai", initial_tab: str | None = None
+    ) -> None:
         super().__init__()
         self._initial_domain = initial_domain
         self._initial_tab = initial_tab
@@ -994,7 +1061,9 @@ class ManagerApp(App):
             # отдельные вьюхи без вкладок. ContentSwitcher показывает домен по id.
             yield Static(self._domain_bar_text(self._initial_domain), id="domain-bar")
             with ContentSwitcher(initial=self._initial_domain, id="domains"):
-                with TabbedContent(id="dom-ai", initial=self._initial_tab or "tab-agents"):
+                with TabbedContent(
+                    id="dom-ai", initial=self._initial_tab or "tab-agents"
+                ):
                     yield AgentsPane("Agents", id="tab-agents")
                     yield SkillsPane("Skills", id="tab-skills")
                     yield PluginsPane("Plugins", id="tab-plugins")
@@ -1006,8 +1075,9 @@ class ManagerApp(App):
 
     def on_mount(self) -> None:
         # Открылись сразу на домене-вьюхе (Files/Команды) — сфокусировать её таблицу.
-        tbl = {"dom-files": "#files-table",
-               "dom-commands": "#commands-table"}.get(self._initial_domain)
+        tbl = {"dom-files": "#files-table", "dom-commands": "#commands-table"}.get(
+            self._initial_domain
+        )
         if tbl:
             self.call_after_refresh(lambda: self._focus_table(tbl))
 
@@ -1022,7 +1092,8 @@ class ManagerApp(App):
         """Плашка доменов: активный — инверсией, прочие — тускло. Биндинг F2 виден в футере."""
         return "".join(
             f"[b reverse] {label} [/]" if dom == current else f"[dim] {label} [/]"
-            for dom, label in _DOMAINS)
+            for dom, label in _DOMAINS
+        )
 
     def action_toggle_domain(self) -> None:
         if any(isinstance(screen, TaskTableScreen) for screen in self.screen_stack):
@@ -1032,7 +1103,9 @@ class ManagerApp(App):
         cs.current = ids[(ids.index(cs.current) + 1) % len(ids)]
         self.query_one("#domain-bar", Static).update(self._domain_bar_text(cs.current))
         # У доменов-вьюх (Files/Команды) — одна таблица; сразу под курсор.
-        tbl = {"dom-files": "#files-table", "dom-commands": "#commands-table"}.get(cs.current)
+        tbl = {"dom-files": "#files-table", "dom-commands": "#commands-table"}.get(
+            cs.current
+        )
         if tbl:
             try:
                 self.query_one(tbl, DataTable).focus()
@@ -1052,7 +1125,7 @@ def _clear_if_no_altscreen() -> None:
     except Exception:
         has_altscreen = True  # не смогли определить — не трогаем
     if not has_altscreen:
-        sys.stdout.write("\x1b[2J\x1b[H")   # очистить экран + курсор в начало
+        sys.stdout.write("\x1b[2J\x1b[H")  # очистить экран + курсор в начало
         sys.stdout.flush()
 
 
@@ -1060,8 +1133,10 @@ def run_manage(target: str | None = None) -> int:
     """Запустить TUI. target — дружественное имя раздела (см. M_TARGETS): открыть
     сразу на нём. None — обычный старт (домен Claude)."""
     if target and target not in M_TARGETS:
-        print(f"Неизвестный раздел: {target!r}. Доступны: {', '.join(M_TARGETS)}",
-              file=sys.stderr)
+        print(
+            f"Неизвестный раздел: {target!r}. Доступны: {', '.join(M_TARGETS)}",
+            file=sys.stderr,
+        )
         return 1
     domain, tab = M_TARGETS.get(target or "", ("dom-ai", None))
     ManagerApp(domain, tab).run()

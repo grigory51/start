@@ -281,7 +281,10 @@ tests/      тесты с той же структурой каталогов, �
 
 ## Проверка
 
+`make format` исправляет замечания Ruff и форматирует Python-файлы.
+
 ```bash
+make lint
 uv run python -m unittest discover -s tests -t . -v
 uv run start completion --check
 make ai -- --dry-run

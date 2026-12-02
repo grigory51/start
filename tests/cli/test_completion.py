@@ -12,7 +12,9 @@ class CompletionTests(unittest.TestCase):
         self.assertEqual(COMPLETION_PATH.read_text(), generate())
 
     def test_sections_and_empty_completion_after_section(self) -> None:
-        script = generate() + '''
+        script = (
+            generate()
+            + """
 COMP_WORDS=(start "")
 COMP_CWORD=1
 _start_completion
@@ -21,19 +23,38 @@ COMP_WORDS=(start tab:commands "")
 COMP_CWORD=2
 _start_completion
 test "${#COMPREPLY[@]}" -eq 0
-'''
+"""
+        )
         result = subprocess.run(
-            ["bash", "--noprofile", "--norc"], input=script,
-            text=True, capture_output=True, check=True,
+            ["bash", "--noprofile", "--norc"],
+            input=script,
+            text=True,
+            capture_output=True,
+            check=True,
         )
         self.assertEqual(
             set(result.stdout.splitlines()),
-            {"tab:ai", "tab:agents", "tab:skills", "tab:plugins", "tab:mcp", "tab:status", "tab:files", "tab:commands",
-             "up", "settings", "seed", "add-submodule", "completion"},
+            {
+                "tab:ai",
+                "tab:agents",
+                "tab:skills",
+                "tab:plugins",
+                "tab:mcp",
+                "tab:status",
+                "tab:files",
+                "tab:commands",
+                "up",
+                "settings",
+                "seed",
+                "add-submodule",
+                "completion",
+            },
         )
 
     def test_bash_colon_word_break(self) -> None:
-        script = generate() + r'''
+        script = (
+            generate()
+            + r"""
 COMP_WORDBREAKS=' :'
 COMP_WORDS=(start tab : sk)
 COMP_CWORD=3
@@ -43,10 +64,14 @@ COMP_WORDS=(start tab : skills "")
 COMP_CWORD=4
 _start_completion
 test "${#COMPREPLY[@]}" -eq 0
-'''
+"""
+        )
         result = subprocess.run(
-            ["bash", "--noprofile", "--norc"], input=script,
-            text=True, capture_output=True, check=True,
+            ["bash", "--noprofile", "--norc"],
+            input=script,
+            text=True,
+            capture_output=True,
+            check=True,
         )
         self.assertEqual(result.stdout.splitlines(), ["skills"])
 

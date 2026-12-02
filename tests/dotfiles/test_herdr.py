@@ -23,9 +23,9 @@ class HerdrTests(unittest.TestCase):
         self.assertEqual(main["id"], "main")
         self.assertEqual(panel["id"], "ozhegov-panel")
         self.assertFalse(panel.get("hidden", False))
-        stack, = panel["children"]
+        (stack,) = panel["children"]
         self.assertEqual(stack["id"], "ozhegov-panel-body")
-        active, = stack["children"]
+        (active,) = stack["children"]
         self.assertEqual(stack["active"], active["id"])
         self.assertEqual(active["id"], "files")
         self.assertEqual(active["content"]["mod"], "space-files")
@@ -38,6 +38,12 @@ class HerdrTests(unittest.TestCase):
                 with self.subTest(mod=mod.name), tempfile.TemporaryDirectory() as tmp:
                     # Herdr создаёт файлы типов и конфигурацию редактора рядом с main.js.
                     copied = shutil.copytree(mod, Path(tmp) / "mods" / mod.name)
-                    result = subprocess.run(["herdr-app", "check", str(copied)],
-                                            capture_output=True, text=True, timeout=60)
-                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    result = subprocess.run(
+                        ["herdr-app", "check", str(copied)],
+                        capture_output=True,
+                        text=True,
+                        timeout=60,
+                    )
+                    self.assertEqual(
+                        result.returncode, 0, result.stdout + result.stderr
+                    )

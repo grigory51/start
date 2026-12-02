@@ -26,11 +26,24 @@ from .common import (
 )
 
 __all__ = [
-    "PLATFORMS", "AdapterError", "agent_skill_warnings", "claude_agent",
-    "claude_plugin", "codex_agent", "codex_plugin", "codex_skill", "data_dir",
-    "materialize_agent", "materialize_skill", "normalized_skill_text",
-    "platform_available", "render_claude_agent", "render_codex_agent",
-    "supports", "validate_codex_plugin",
+    "PLATFORMS",
+    "AdapterError",
+    "_skill_roots",
+    "agent_skill_warnings",
+    "claude_agent",
+    "claude_plugin",
+    "codex_agent",
+    "codex_plugin",
+    "codex_skill",
+    "data_dir",
+    "materialize_agent",
+    "materialize_skill",
+    "normalized_skill_text",
+    "platform_available",
+    "render_claude_agent",
+    "render_codex_agent",
+    "supports",
+    "validate_codex_plugin",
 ]
 
 

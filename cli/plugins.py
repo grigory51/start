@@ -26,9 +26,9 @@ Double-buffer, чтобы `up` не ломал бегущие сессии: ре
 
 from __future__ import annotations
 
-import os
 import errno
 import fcntl
+import os
 import shutil
 import subprocess
 import time
@@ -38,7 +38,9 @@ from pathlib import Path
 from . import adapters, config
 from .config import REPO_DIR
 
-SEED_DIR = REPO_DIR / ".seed"          # стабильный путь (env CLAUDE_CODE_PLUGIN_SEED_DIR) — symlink на активный буфер
+SEED_DIR = (
+    REPO_DIR / ".seed"
+)  # стабильный путь (env CLAUDE_CODE_PLUGIN_SEED_DIR) — symlink на активный буфер
 SEED_STORE = REPO_DIR / ".seed.store"  # реальные буферы сборки (double-buffer: 0/1)
 
 
@@ -67,18 +69,19 @@ def _swap_seed_symlink(buf: Path) -> None:
         tmp.unlink()
     os.symlink(buf, tmp)
     if SEED_DIR.is_symlink():
-        os.replace(tmp, SEED_DIR)                       # атомарная замена симлинка
+        os.replace(tmp, SEED_DIR)  # атомарная замена симлинка
     else:
         if SEED_DIR.exists():
-            shutil.rmtree(SEED_DIR)                     # миграция со старой in-place схемы
+            shutil.rmtree(SEED_DIR)  # миграция со старой in-place схемы
         os.replace(tmp, SEED_DIR)
 
 
 @dataclass
 class SeedResult:
     """Итог build_seed: какие плагины собраны/включены + предупреждения."""
-    plugins: list[config.Plugin]        # все обнаруженные [[plugins]] (для settings/sidecar)
-    built: list[str]                    # ref'ы успешно собранных в seed
+
+    plugins: list[config.Plugin]  # все обнаруженные [[plugins]] (для settings/sidecar)
+    built: list[str]  # ref'ы успешно собранных в seed
     errors: int = 0
 
 
@@ -90,8 +93,7 @@ def claude_available() -> bool:
 def _run(cmd: list[str], seed: Path) -> subprocess.CompletedProcess:
     """Запустить claude-команду с CLAUDE_CODE_PLUGIN_CACHE_DIR=seed, захватив вывод."""
     env = {**os.environ, "CLAUDE_CODE_PLUGIN_CACHE_DIR": str(seed)}
-    return subprocess.run(cmd, env=env, cwd=REPO_DIR,
-                          capture_output=True, text=True)
+    return subprocess.run(cmd, env=env, cwd=REPO_DIR, capture_output=True, text=True)
 
 
 def check_requirements(ctx, ref: str, requirements: list[dict]) -> None:
@@ -99,8 +101,14 @@ def check_requirements(ctx, ref: str, requirements: list[dict]) -> None:
     for req in requirements:
         label = req.get("name") or req["check"]
         try:
-            check = subprocess.run(req["check"], shell=True, cwd=REPO_DIR,
-                                   capture_output=True, text=True, timeout=30)
+            check = subprocess.run(
+                req["check"],
+                shell=True,
+                cwd=REPO_DIR,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
             if check.returncode == 0:
                 continue
             installer = req.get("install")
@@ -109,16 +117,30 @@ def check_requirements(ctx, ref: str, requirements: list[dict]) -> None:
                     ctx.say(f"  [dry-run] {ref}: установить {label}: {installer}")
                     continue
                 ctx.say(f"  + {ref}: установка {label}…")
-                result = subprocess.run(installer, shell=True, cwd=REPO_DIR,
-                                        capture_output=True, text=True, timeout=180)
+                result = subprocess.run(
+                    installer,
+                    shell=True,
+                    cwd=REPO_DIR,
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                )
                 if result.returncode == 0:
-                    result = subprocess.run(req["check"], shell=True, cwd=REPO_DIR,
-                                            capture_output=True, text=True, timeout=30)
+                    result = subprocess.run(
+                        req["check"],
+                        shell=True,
+                        cwd=REPO_DIR,
+                        capture_output=True,
+                        text=True,
+                        timeout=30,
+                    )
                 if result.returncode == 0:
                     ctx.say(f"  = {label}: готово")
                     continue
                 ctx.errors += 1
-                ctx.say(f"  ! {label}: {result.stderr or result.stdout or f'код выхода {result.returncode}'}")
+                ctx.say(
+                    f"  ! {label}: {result.stderr or result.stdout or f'код выхода {result.returncode}'}"
+                )
         except (OSError, subprocess.TimeoutExpired) as error:
             if req.get("install"):
                 ctx.errors += 1
@@ -181,7 +203,9 @@ def _build_seed(ctx) -> SeedResult:
 
     if not claude_available():
         ctx.say("  ! `claude` не найден в PATH — сборка seed пропущена.")
-        ctx.say("    Плагины не будут подключены, пока не появится CLI claude + повторный up.")
+        ctx.say(
+            "    Плагины не будут подключены, пока не появится CLI claude + повторный up."
+        )
         ctx.errors += 1
         ctx.say()
         return res
@@ -242,7 +266,9 @@ def _build_seed(ctx) -> SeedResult:
         res.built.append(p.ref)
 
     # Атомарно переключить .seed на свежий буфер (без окна отсутствия для сессий).
-    ctx.do(f"ln -sfn {buf} {SEED_DIR}  (атомарный swap)", lambda: _swap_seed_symlink(buf))
+    ctx.do(
+        f"ln -sfn {buf} {SEED_DIR}  (атомарный swap)", lambda: _swap_seed_symlink(buf)
+    )
 
     n = len(res.built)
     disabled = [p.ref for p in plugins if not p.enabled]

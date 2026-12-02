@@ -1,4 +1,5 @@
 """Хранение, экспорт и возобновление локальных сессий Codex."""
+
 from __future__ import annotations
 
 import asyncio
@@ -66,13 +67,28 @@ def _metadata(path: Path) -> tuple[str | None, str, bool]:
         for candidate in (data, event):
             source = candidate.get("source")
             thread_source = candidate.get("thread_source")
-            is_subagent = is_subagent or (isinstance(source, dict) and "subagent" in source)
-            is_subagent = is_subagent or thread_source in ("subagent", "guardian_review")
-            session_id = session_id or _session_id(candidate.get("id")) or _session_id(candidate.get("session_id"))
+            is_subagent = is_subagent or (
+                isinstance(source, dict) and "subagent" in source
+            )
+            is_subagent = is_subagent or thread_source in (
+                "subagent",
+                "guardian_review",
+            )
+            session_id = (
+                session_id
+                or _session_id(candidate.get("id"))
+                or _session_id(candidate.get("session_id"))
+            )
             raw_cwd = candidate.get("cwd")
             if not cwd and isinstance(raw_cwd, str):
                 cwd = raw_cwd
-    _metadata_cache[path] = (stat.st_mtime_ns, stat.st_size, session_id, cwd, is_subagent)
+    _metadata_cache[path] = (
+        stat.st_mtime_ns,
+        stat.st_size,
+        session_id,
+        cwd,
+        is_subagent,
+    )
     return session_id, cwd, is_subagent
 
 
@@ -93,7 +109,9 @@ def load_sessions() -> list[Session]:
                 session_id = _session_id(match.group("id")) if match else None
             if session_id is None:
                 continue
-            session = Session(session_id, cwd, path, stat.st_mtime, is_subagent=is_subagent)
+            session = Session(
+                session_id, cwd, path, stat.st_mtime, is_subagent=is_subagent
+            )
             if session_id not in latest or latest[session_id].updated < session.updated:
                 latest[session_id] = session
     return sorted(latest.values(), key=lambda session: (-session.updated, session.id))
@@ -104,7 +122,9 @@ def session_transcript(session: Session) -> str:
     try:
         source = session.path.open(encoding="utf-8")
     except OSError as error:
-        raise ValueError(f"не удалось открыть сессию {session.path}: {error}") from error
+        raise ValueError(
+            f"не удалось открыть сессию {session.path}: {error}"
+        ) from error
     with source:
         for line_number, line in enumerate(source, start=1):
             try:
@@ -143,7 +163,9 @@ def export_session(session: Session, output: str) -> Path:
     destination = destination.resolve(strict=False)
     if destination.exists():
         raise ValueError(f"файл уже существует: {destination}")
-    text = session_transcript(Session(session_id, session.cwd, session.path, session.updated))
+    text = session_transcript(
+        Session(session_id, session.cwd, session.path, session.updated)
+    )
     try:
         destination.parent.mkdir(parents=True, exist_ok=True)
         with destination.open("x", encoding="utf-8") as target:
@@ -151,7 +173,9 @@ def export_session(session: Session, output: str) -> Path:
     except FileExistsError as error:
         raise ValueError(f"файл уже существует: {destination}") from error
     except OSError as error:
-        raise ValueError(f"не удалось записать экспорт {destination}: {error}") from error
+        raise ValueError(
+            f"не удалось записать экспорт {destination}: {error}"
+        ) from error
     return destination
 
 
@@ -173,11 +197,17 @@ async def resume_session(context: TaskContext, session: Session) -> None:
             resume = f"CODEX_HOME={shlex.quote(custom_home)} {resume}"
         shell_command = f"cd {shlex.quote(str(cwd))} && {resume}"
         script = "on run argv\n"
-        script += "tell application \"Terminal\"\nactivate\ndo script (item 1 of argv)\nend tell\nend run"
+        script += 'tell application "Terminal"\nactivate\ndo script (item 1 of argv)\nend tell\nend run'
         await context.run("osascript", "-e", script, shell_command)
         return
     if sys.platform == "linux":
-        arguments = ["gnome-terminal", "--window", "--working-directory", str(cwd), "--"]
+        arguments = [
+            "gnome-terminal",
+            "--window",
+            "--working-directory",
+            str(cwd),
+            "--",
+        ]
         arguments.extend(("codex", "resume", session_id))
         if custom_home:
             arguments[0:0] = ["env", f"CODEX_HOME={custom_home}"]
@@ -208,7 +238,9 @@ def _linux_session_processes(pids: list[str]) -> dict[str, list[str]]:
     return found
 
 
-async def session_processes(context: TaskContext, pids: list[str]) -> dict[str, list[str]]:
+async def session_processes(
+    context: TaskContext, pids: list[str]
+) -> dict[str, list[str]]:
     """Сопоставить PID сессиям только по открытым rollout transcript-файлам."""
     valid = [pid for pid in pids if pid.isdecimal() and int(pid) > 0]
     result: dict[str, list[str]] = {}
@@ -216,7 +248,9 @@ async def session_processes(context: TaskContext, pids: list[str]) -> dict[str, 
         return result
     if sys.platform == "linux":
         return await asyncio.to_thread(_linux_session_processes, valid)
-    output = await context.run("lsof", "-a", "-p", ",".join(valid), "-Fpn", allowed_codes=(0, 1))
+    output = await context.run(
+        "lsof", "-a", "-p", ",".join(valid), "-Fpn", allowed_codes=(0, 1)
+    )
     pid = ""
     for line in output.splitlines():
         if line.startswith("p"):

@@ -56,11 +56,14 @@ complete -F _start_completion start
 
 def generate() -> str:
     """Собрать текст completion-скрипта из текущего CLI."""
-    from .__main__ import build_parser  # ленивый импорт — избегаем циклической зависимости
+    from .__main__ import (
+        build_parser,  # ленивый импорт — избегаем циклической зависимости
+    )
 
     parser = build_parser()
-    sub_action = next(a for a in parser._actions
-                      if isinstance(a, argparse._SubParsersAction))
+    sub_action = next(
+        a for a in parser._actions if isinstance(a, argparse._SubParsersAction)
+    )
     subcmds = " ".join(sub_action.choices)
     return _TEMPLATE.format(subcmds=subcmds)
 

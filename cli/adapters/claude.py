@@ -50,10 +50,16 @@ def claude_agent(agent: config.Agent) -> Path:
 
 def claude_plugin(plugin: config.Plugin, *, destination: Path | None = None) -> Path:
     """Подготовить marketplace для Claude с общими исключениями навыков."""
-    source = plugin.path if (plugin.path / ".claude-plugin").is_dir() else plugin.platform_paths["claude"]
+    source = (
+        plugin.path
+        if (plugin.path / ".claude-plugin").is_dir()
+        else plugin.platform_paths["claude"]
+    )
     if not plugin.exclude_skills:
         return source
-    destination = destination or data_dir() / "generated" / "claude" / "plugins" / plugin.plugin
+    destination = (
+        destination or data_dir() / "generated" / "claude" / "plugins" / plugin.plugin
+    )
     staged = destination.with_name(destination.name + ".next")
     if staged.exists():
         shutil.rmtree(staged)
@@ -76,9 +82,12 @@ def claude_plugin(plugin: config.Plugin, *, destination: Path | None = None) -> 
         _exclude_plugin_skills(entry_root, "claude", entry, plugin.exclude_skills)
     _exclude_plugin_skills(native, "claude", manifest, plugin.exclude_skills)
     if manifest_path.is_file():
-        manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+        manifest_path.write_text(
+            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
+        )
     if marketplace_path.is_file():
-        marketplace_path.write_text(json.dumps(marketplace, indent=2, ensure_ascii=False) + "\n")
+        marketplace_path.write_text(
+            json.dumps(marketplace, indent=2, ensure_ascii=False) + "\n"
+        )
     _replace_dir(staged, destination)
     return destination
-

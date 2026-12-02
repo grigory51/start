@@ -13,7 +13,6 @@ from yaml import YAMLError
 from .. import config
 from ..frontmatter import read_frontmatter
 
-
 PLATFORMS = config.PLATFORMS
 
 
@@ -27,7 +26,9 @@ def data_dir() -> Path:
 
 
 def kimi_home() -> Path:
-    return Path(os.environ.get("KIMI_CODE_HOME") or Path.home() / ".kimi-code").expanduser()
+    return Path(
+        os.environ.get("KIMI_CODE_HOME") or Path.home() / ".kimi-code"
+    ).expanduser()
 
 
 def kimi_executable() -> str | None:
@@ -140,11 +141,14 @@ def agent_skill_warnings(
         return []
 
     codex_skill_flags = config.load_codex_flags("skills") if platform == "codex" else {}
-    codex_plugin_flags = config.load_codex_flags("plugins") if platform == "codex" else {}
+    codex_plugin_flags = (
+        config.load_codex_flags("plugins") if platform == "codex" else {}
+    )
     loose_enabled = {
         skill.name
         for skill in skills
-        if skill.enabled and supports(skill, platform)
+        if skill.enabled
+        and supports(skill, platform)
         and codex_skill_flags.get(skill.name, True)
     }
     loose_disabled = {
@@ -154,9 +158,7 @@ def agent_skill_warnings(
         and (not skill.enabled or not codex_skill_flags.get(skill.name, True))
     }
     loose_other_platform = {
-        skill.name
-        for skill in skills
-        if not supports(skill, platform)
+        skill.name for skill in skills if not supports(skill, platform)
     }
     plugin_enabled: dict[str, set[str]] = {}
     plugin_disabled: dict[str, set[str]] = {}
@@ -199,7 +201,8 @@ def agent_skill_warnings(
                 and skill_platform_supported
                 and codex_plugin_flags.get(plugin.ref, True)
             )
-            else plugin_other_platform if not skill_platform_supported
+            else plugin_other_platform
+            if not skill_platform_supported
             else plugin_disabled
         )
         target[plugin.ref] = names
@@ -250,7 +253,9 @@ def agent_skill_warnings(
                 f"агент '{agent.name}': навык '{name}' для {platform} неоднозначен: {listed}"
             )
             continue
-        if name in loose_disabled or any(name in names for names in plugin_disabled.values()):
+        if name in loose_disabled or any(
+            name in names for names in plugin_disabled.values()
+        ):
             reason = "выключен"
         elif name in loose_other_platform or any(
             name in names for names in plugin_other_platform.values()
@@ -267,7 +272,9 @@ def _plugin_manifest(plugin_root: Path, platform: str) -> dict:
 
 
 def _skill_roots(
-    plugin_root: Path, platform: str, manifest: dict | None = None,
+    plugin_root: Path,
+    platform: str,
+    manifest: dict | None = None,
 ) -> list[Path]:
     if manifest is None:
         manifest = _plugin_manifest(plugin_root, platform)
@@ -292,13 +299,17 @@ def _skill_roots(
 
 
 def _exclude_plugin_skills(
-    root: Path, platform: str, manifest: dict, excluded: tuple[str, ...],
+    root: Path,
+    platform: str,
+    manifest: dict,
+    excluded: tuple[str, ...],
 ) -> None:
     """Удалить исключённые навыки и прямые ссылки на них из runtime-копии."""
     if not excluded:
         return
     removed = {
-        path.resolve() for path in _skill_roots(root, platform, manifest)
+        path.resolve()
+        for path in _skill_roots(root, platform, manifest)
         if path.name in excluded
     }
     for path in removed:
@@ -307,10 +318,16 @@ def _exclude_plugin_skills(
     raw = manifest.get("skills")
     if isinstance(raw, list):
         manifest["skills"] = [
-            item for item in raw
-            if (root / str(item)).resolve().name not in excluded or (root / str(item)).exists()
+            item
+            for item in raw
+            if (root / str(item)).resolve().name not in excluded
+            or (root / str(item)).exists()
         ]
-    elif isinstance(raw, str) and (root / raw).resolve().name in excluded and not (root / raw).exists():
+    elif (
+        isinstance(raw, str)
+        and (root / raw).resolve().name in excluded
+        and not (root / raw).exists()
+    ):
         manifest["skills"] = []
     # Slash-команда с тем же именем не должна возвращать исключённый навык.
     for name in excluded:

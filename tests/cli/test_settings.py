@@ -17,8 +17,13 @@ class SettingsMcpTests(unittest.TestCase):
             user_config = root / ".claude.json"
             sidecar = root / "managed.json"
             original = {
-                "mcpServers": {"foreign": {"command": "foreign"}, "old": {"command": "old"}},
-                "projects": {"/work": {"mcpServers": {"project": {"command": "project"}}}},
+                "mcpServers": {
+                    "foreign": {"command": "foreign"},
+                    "old": {"command": "old"},
+                },
+                "projects": {
+                    "/work": {"mcpServers": {"project": {"command": "project"}}}
+                },
                 "oauthAccount": {"accountUuid": "preserved"},
             }
             user_config.write_text(json.dumps(original))
@@ -27,26 +32,45 @@ class SettingsMcpTests(unittest.TestCase):
             with (
                 patch.object(settings, "SETTINGS", root / "settings.json"),
                 patch.object(settings, "SIDECAR", sidecar),
-                patch.object(settings, "build_fragment", return_value={
-                    "enabledPlugins": {}, "extraKnownMarketplaces": {}, "env": {}, "hooks": {},
-                }),
+                patch.object(
+                    settings,
+                    "build_fragment",
+                    return_value={
+                        "enabledPlugins": {},
+                        "extraKnownMarketplaces": {},
+                        "env": {},
+                        "hooks": {},
+                    },
+                ),
                 patch.object(claude, "CLAUDE_JSON", user_config),
                 patch.object(config, "load_mcp", return_value=([server], [])),
             ):
                 self.assertEqual(settings.merge_into_settings([]), 0)
                 merged = json.loads(user_config.read_text())
-                self.assertEqual(merged["mcpServers"], {
-                    "foreign": {"command": "foreign"},
-                    "new": {"url": "https://example.test/mcp", "type": "http"},
-                })
+                self.assertEqual(
+                    merged["mcpServers"],
+                    {
+                        "foreign": {"command": "foreign"},
+                        "new": {"url": "https://example.test/mcp", "type": "http"},
+                    },
+                )
                 self.assertEqual(merged["projects"], original["projects"])
                 self.assertEqual(merged["oauthAccount"], original["oauthAccount"])
-                self.assertEqual(json.loads(user_config.with_suffix(".json.bak").read_text()), original)
-                self.assertEqual(json.loads(sidecar.read_text())["claudeJsonMcpServers"], ["new"])
+                self.assertEqual(
+                    json.loads(user_config.with_suffix(".json.bak").read_text()),
+                    original,
+                )
+                self.assertEqual(
+                    json.loads(sidecar.read_text())["claudeJsonMcpServers"], ["new"]
+                )
                 self.assertEqual(settings.remove_managed(), 0)
-                self.assertEqual(json.loads(user_config.read_text()), {
-                    **original, "mcpServers": {"foreign": {"command": "foreign"}},
-                })
+                self.assertEqual(
+                    json.loads(user_config.read_text()),
+                    {
+                        **original,
+                        "mcpServers": {"foreign": {"command": "foreign"}},
+                    },
+                )
 
 
 class SettingsHookTests(unittest.TestCase):

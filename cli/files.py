@@ -6,9 +6,9 @@ import filecmp
 import os
 import shutil
 import stat
+import subprocess
 import tempfile
 import traceback
-import subprocess
 from pathlib import Path
 
 from . import config
@@ -31,8 +31,10 @@ def install_launcher(ctx: Ctx) -> None:
     home = Path.home()
     links = [
         (REPO_DIR / "scripts" / "run.sh", home / ".local" / "bin" / "start"),
-        (REPO_DIR / "scripts" / "start-completion.bash",
-         home / ".local" / "share" / "bash-completion" / "completions" / "start"),
+        (
+            REPO_DIR / "scripts" / "start-completion.bash",
+            home / ".local" / "share" / "bash-completion" / "completions" / "start",
+        ),
     ]
     for src, dst in links:
         if not ctx.dry_run:
@@ -64,7 +66,7 @@ def install_files(ctx: Ctx) -> None:
         elif dst is not None:
             kind = "/" if src.is_dir() else ""
             if not ctx.dry_run:
-                dst.parent.mkdir(parents=True, exist_ok=True)   # напр. ~/.config/nvim/
+                dst.parent.mkdir(parents=True, exist_ok=True)  # напр. ~/.config/nvim/
             link(ctx, src, dst, kind=kind)
         if e.get("posthook"):
             _run_posthook(ctx, e["posthook"], src, dst)
@@ -100,18 +102,23 @@ def sync_path(ctx: Ctx, src: Path, dst: Path) -> None:
             children = sorted(source.iterdir())
             if real_dir:
                 names = {child.name for child in children}
-                stale.extend(child for child in target.iterdir() if child.name not in names)
+                stale.extend(
+                    child for child in target.iterdir() if child.name not in names
+                )
             else:
                 if exists:
                     _remove_target(ctx, target)
                 ctx.say(f"  + {target}/")
                 if not ctx.dry_run:
                     target.mkdir(parents=True, exist_ok=True)
-            pending.extend((child, target / child.name, real_dir) for child in reversed(children))
+            pending.extend(
+                (child, target / child.name, real_dir) for child in reversed(children)
+            )
             continue
         if exists and not target.is_symlink() and target.is_file():
-            if (stat.S_IMODE(source_mode) == stat.S_IMODE(target.stat().st_mode)
-                    and filecmp.cmp(source, target, shallow=False)):
+            if stat.S_IMODE(source_mode) == stat.S_IMODE(
+                target.stat().st_mode
+            ) and filecmp.cmp(source, target, shallow=False):
                 continue
         ctx.say(f"  + {source} → {target}")
         if ctx.dry_run:
@@ -142,8 +149,9 @@ def _run_posthook(ctx: Ctx, cmd: str, src: Path, dst: Path | None) -> None:
         ctx.say(f"  [dry-run] posthook: {cmd}")
         return
     env = {**os.environ, "SOURCE": str(src), "TARGET": str(dst) if dst else ""}
-    proc = subprocess.run(cmd, shell=True, cwd=REPO_DIR, env=env,
-                          capture_output=True, text=True)
+    proc = subprocess.run(
+        cmd, shell=True, cwd=REPO_DIR, env=env, capture_output=True, text=True
+    )
     if proc.returncode == 0:
         ctx.say(f"  + posthook: {cmd}")
     else:

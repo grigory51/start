@@ -1,4 +1,5 @@
 """Контракт команд без зависимости от Textual: context + filters → snapshot."""
+
 from __future__ import annotations
 
 import asyncio
@@ -7,8 +8,8 @@ import inspect
 import os
 import signal
 import subprocess
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Awaitable, Callable
 
 from .. import config
 
@@ -16,6 +17,7 @@ from .. import config
 @dataclass
 class RowDetails:
     """Текстовый результат действия для просмотра в отдельной модалке."""
+
     title: str
     text: str
     actions: tuple[RowAction, ...] = ()
@@ -24,24 +26,32 @@ class RowDetails:
 @dataclass
 class RowPrompt:
     """Запрос значения для продолжения действия в модальном окне."""
+
     title: str
     label: str
     default: str
-    handler: Callable[[TaskContext, str], Awaitable[RowDetails | RowTable | RowPrompt | None]]
+    handler: Callable[
+        [TaskContext, str], Awaitable[RowDetails | RowTable | RowPrompt | None]
+    ]
 
 
 @dataclass
 class RowAction:
     """Действие над выбранной строкой; confirmation форматируется по колонкам."""
+
     key: str
     label: str
-    handler: Callable[[TaskContext, dict[str, str]], Awaitable[RowDetails | RowTable | RowPrompt | None]]
+    handler: Callable[
+        [TaskContext, dict[str, str]],
+        Awaitable[RowDetails | RowTable | RowPrompt | None],
+    ]
     confirmation: str | None = None
 
 
 @dataclass
 class TableSnapshot:
     """Один снимок таблицы: колонки и строки одинаковой ширины."""
+
     columns: tuple[str, ...]
     rows: list[tuple[str, ...]]
     actions: tuple[RowAction, ...] = ()
@@ -55,6 +65,7 @@ class TableSnapshot:
 @dataclass
 class TaskContext:
     """Запуск процессов с sudo, таймаутом и отменой, предоставляемый менеджером."""
+
     sudo: bool = False
     timeout: float = 15.0
 
@@ -65,10 +76,12 @@ class TaskContext:
             await TaskContext(timeout=self.timeout).run("sudo", "-n", "-v")
             argv = ("sudo", "-n", "--", *argv)
         process = await asyncio.create_subprocess_exec(
-            *argv, cwd=config.REPO_DIR,
+            *argv,
+            cwd=config.REPO_DIR,
             env={**os.environ, "REPO": str(config.REPO_DIR), "LC_ALL": "C"},
             stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
             # Отдельная группа при сохранении controlling TTY для sudo timestamp.
             process_group=0 if os.name == "posix" else None,
         )
@@ -87,7 +100,7 @@ class TaskContext:
                 # завершить привилегированный процесс перед возвратом в менеджер.
                 try:
                     await asyncio.wait_for(process.wait(), 2)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     process.kill()
                     await process.wait()
             if os.name == "posix":
@@ -97,8 +110,12 @@ class TaskContext:
                     pass
         output = stdout.decode(errors="replace")
         error = stderr.decode(errors="replace")
-        if process.returncode not in allowed_codes or (process.returncode != 0 and error.strip()):
-            raise subprocess.CalledProcessError(process.returncode or 1, argv, output, error)
+        if process.returncode not in allowed_codes or (
+            process.returncode != 0 and error.strip()
+        ):
+            raise subprocess.CalledProcessError(
+                process.returncode or 1, argv, output, error
+            )
         return output
 
 
@@ -108,6 +125,7 @@ Provider = Callable[[TaskContext, dict[str, str]], Awaitable[TableSnapshot]]
 @dataclass
 class RowTable:
     """Вложенная обновляемая таблица, открываемая действием над строкой."""
+
     task: config.Task
     provider: Provider
 

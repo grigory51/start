@@ -36,8 +36,10 @@ class CodexAdapterTests(unittest.TestCase):
     def test_multiline_skill_description_in_catalog_and_codex(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             source = Path(raw) / "SKILL.md"
-            for indicator, expected in ((">-", "Первая строка: детали.\nВторой абзац."),
-                                        ("|", "Первая строка:\nдетали.\n\nВторой абзац.")):
+            for indicator, expected in (
+                (">-", "Первая строка: детали.\nВторой абзац."),
+                ("|", "Первая строка:\nдетали.\n\nВторой абзац."),
+            ):
                 with self.subTest(indicator=indicator):
                     source.write_text(
                         f"---\nname: demo\ndescription: {indicator}\n"
@@ -46,7 +48,10 @@ class CodexAdapterTests(unittest.TestCase):
                     )
                     self.assertEqual(config._read_description(source), expected)
                     rendered = adapters.normalized_skill_text(source)
-                    self.assertIn(f"description: {json.dumps(expected, ensure_ascii=False)}\n", rendered)
+                    self.assertIn(
+                        f"description: {json.dumps(expected, ensure_ascii=False)}\n",
+                        rendered,
+                    )
                     self.assertTrue(rendered.endswith("# Demo\n"))
 
     def test_malformed_yaml_reports_the_source(self) -> None:
@@ -77,7 +82,7 @@ class CodexAdapterTests(unittest.TestCase):
                 allowed_root=root,
             )
             self.assertFalse((rendered / "SKILL.md").is_symlink())
-            self.assertIn("description: \"Demo\"", (rendered / "SKILL.md").read_text())
+            self.assertIn('description: "Demo"', (rendered / "SKILL.md").read_text())
 
     def test_codex_skill_links_contents_to_source(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
@@ -215,9 +220,7 @@ class CodexAdapterTests(unittest.TestCase):
             (skill / "reference.md").symlink_to("../../shared/reference.md")
             hooks = plugin_root / "hooks"
             hooks.mkdir()
-            (hooks / "hook-helper.py").write_text(
-                "import sys\nprint(sys.argv[1])\n"
-            )
+            (hooks / "hook-helper.py").write_text("import sys\nprint(sys.argv[1])\n")
             (hooks / "helper.py").symlink_to("hook-helper.py")
             (hooks / "hooks.json").write_text(
                 json.dumps(
@@ -237,7 +240,7 @@ class CodexAdapterTests(unittest.TestCase):
                                         {
                                             "type": "command",
                                             "command": (
-                                                f'{sys.executable} '
+                                                f"{sys.executable} "
                                                 '"${CLAUDE_PLUGIN_ROOT}/hooks/helper.py" '
                                                 '"${tool_input.file_path}"'
                                             ),
@@ -357,13 +360,9 @@ class CodexAdapterTests(unittest.TestCase):
             )
             self.assertNotIn("hooks", manifest)
             generated_hooks = json.loads((generated / "hooks.json").read_text())
-            command = generated_hooks["hooks"]["SessionStart"][0]["hooks"][0][
-                "command"
-            ]
+            command = generated_hooks["hooks"]["SessionStart"][0]["hooks"][0]["command"]
             self.assertIn("${PLUGIN_ROOT}/scripts/start-hook-adapter.py", command)
-            self.assertFalse(
-                (generated / "hooks" / "claude-codex-hooks.json").exists()
-            )
+            self.assertFalse((generated / "hooks" / "claude-codex-hooks.json").exists())
             self.assertEqual(adapters.validate_codex_plugin(generated), [])
 
     def test_native_codex_plugin_excludes_invalid_undeclared_skill(self) -> None:

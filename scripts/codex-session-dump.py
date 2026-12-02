@@ -32,7 +32,9 @@ def main() -> int:
         output = Path(args.output).expanduser().absolute()
     else:
         raw_output = input(f"Файл [{default_output}]: ").strip()
-        output = Path(raw_output).expanduser().absolute() if raw_output else default_output
+        output = (
+            Path(raw_output).expanduser().absolute() if raw_output else default_output
+        )
     try:
         print(export_session(session, str(output)))
     except ValueError as error:

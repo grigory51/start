@@ -12,7 +12,10 @@ from cli.adapters.common import kimi_executable
 
 class ManagedPathTests(unittest.TestCase):
     def test_kimi_uses_its_install_directory_when_missing_from_path(self) -> None:
-        with tempfile.TemporaryDirectory() as raw, patch.dict(os.environ, {"KIMI_CODE_HOME": raw, "PATH": ""}):
+        with (
+            tempfile.TemporaryDirectory() as raw,
+            patch.dict(os.environ, {"KIMI_CODE_HOME": raw, "PATH": ""}),
+        ):
             binary = Path(raw) / "bin" / "kimi"
             self.assertIsNone(kimi_executable())
             binary.parent.mkdir()

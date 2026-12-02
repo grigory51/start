@@ -8,7 +8,7 @@ import json
 import os
 import shlex
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import tomlkit
@@ -31,7 +31,9 @@ def mcp_spec(server: config.McpServer) -> dict:
         raise ValueError(f"MCP '{server.name}' требует command или url")
     if not server.enabled:
         # Отключённому серверу нужен адрес для проверки схемы, но не секреты.
-        spec = {key: spec[key] for key in ("command", "url", "transport") if key in spec}
+        spec = {
+            key: spec[key] for key in ("command", "url", "transport") if key in spec
+        }
         spec["enabled"] = False
     return spec
 
@@ -108,14 +110,22 @@ class _Installation:
         pending = self.state.pop("pending", None)
         if pending:
             # После сбоя между атомарными заменами восстанавливаем владение по записанному файлу.
-            targets = {"mcp": "mcp.json", "hooks": "config.toml", "statusline": "tui.toml"}
+            targets = {
+                "mcp": "mcp.json",
+                "hooks": "config.toml",
+                "statusline": "tui.toml",
+            }
             if (
-                not isinstance(pending, dict) or pending.get("section") not in targets
+                not isinstance(pending, dict)
+                or pending.get("section") not in targets
                 or not {"digest", "owned"} <= pending.keys()
             ):
                 raise ValueError(f"Неизвестная незавершённая операция в {self.sidecar}")
             path = home / targets[pending["section"]]
-            if path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == pending["digest"]:
+            if (
+                path.is_file()
+                and hashlib.sha256(path.read_bytes()).hexdigest() == pending["digest"]
+            ):
                 self.state[pending["section"]] = pending["owned"]
             if not ctx.dry_run:
                 _write(self.sidecar, _json(self.state))
@@ -128,7 +138,9 @@ class _Installation:
         if self.revisions[path] != _revision(path):
             raise ValueError(f"Файл изменился во время синхронизации: {path}")
 
-    def document(self, section: str, path: Path, document: dict, owned: dict | list) -> None:
+    def document(
+        self, section: str, path: Path, document: dict, owned: dict | list
+    ) -> None:
         self.check_revision(path)
         original = _read(path)
         same_content = original == document
@@ -138,8 +150,14 @@ class _Installation:
         if self.ctx.dry_run:
             return
         if not same_content:
-            text = tomlkit.dumps(document) if path.suffix == ".toml" else _json(document)
-            pending = {"section": section, "owned": owned, "digest": hashlib.sha256(text.encode()).hexdigest()}
+            text = (
+                tomlkit.dumps(document) if path.suffix == ".toml" else _json(document)
+            )
+            pending = {
+                "section": section,
+                "owned": owned,
+                "digest": hashlib.sha256(text.encode()).hexdigest(),
+            }
             _write(self.sidecar, _json({**self.state, "pending": pending}))
             _write(path, text)
         self.state[section] = owned
@@ -162,7 +180,11 @@ class _Installation:
                     self.ctx.do(f"rm {target}", target.unlink)
                 continue
             source = sources[name]
-            if target.is_symlink() and _readlink(target) != source and not self.ctx.force:
+            if (
+                target.is_symlink()
+                and _readlink(target) != source
+                and not self.ctx.force
+            ):
                 if str(_readlink(target)) != prior.get(name):
                     raise ValueError(f"Симлинк Kimi установлен пользователем: {target}")
             if self.ctx.dry_run and not source.exists() and not target.exists():
@@ -183,7 +205,8 @@ class _Installation:
         if warnings:
             raise ValueError("; ".join(warnings))
         wanted = {
-            server.name: mcp_spec(server) for server in servers
+            server.name: mcp_spec(server)
+            for server in servers
             if server.enabled and server.server and adapters.supports(server, "kimi")
         }
         path = self.home / "mcp.json"
@@ -209,7 +232,14 @@ class _Installation:
         for hook in hooks:
             script = (config.REPO_DIR / hook["path"]).resolve(strict=True)
             for event in hook["events"]:
-                command = shlex.join(["env", "START_AI_PLATFORM=kimi", f"START_AI_EVENT={event}", str(script)])
+                command = shlex.join(
+                    [
+                        "env",
+                        "START_AI_PLATFORM=kimi",
+                        f"START_AI_EVENT={event}",
+                        str(script),
+                    ]
+                )
                 desired.append({"event": event, "command": command, "timeout": 5})
         for idx in reversed(range(len(current))):
             if current[idx] in previous and current[idx] not in desired:
@@ -245,7 +275,11 @@ class _Installation:
         if document.get("version", 1) != 1 or not isinstance(entries, list):
             raise ValueError(f"Неизвестный формат реестра Kimi: {path}")
         generated = adapters.data_dir() / "generated" / "kimi" / "plugins"
-        enabled = [plugin for plugin in catalog if plugin.enabled and adapters.supports(plugin, "kimi")]
+        enabled = [
+            plugin
+            for plugin in catalog
+            if plugin.enabled and adapters.supports(plugin, "kimi")
+        ]
         wanted = {plugin.plugin.lower(): plugin for plugin in enabled}
         if len(wanted) != len(enabled):
             raise ValueError("Обнаружены совпадающие имена плагинов Kimi")
@@ -255,20 +289,30 @@ class _Installation:
             if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
                 raise ValueError(f"Некорректная запись в реестре Kimi: {path}")
             name = entry["id"].lower()
-            if entry.get("root") != str(generated / name) or entry.get("source") != "local-path":
+            if (
+                entry.get("root") != str(generated / name)
+                or entry.get("source") != "local-path"
+            ):
                 if name in wanted:
-                    raise ValueError(f"Плагин Kimi '{name}' уже установлен из другого источника")
+                    raise ValueError(
+                        f"Плагин Kimi '{name}' уже установлен из другого источника"
+                    )
                 merged.append(entry)
             elif name in wanted:
                 existing[name] = entry
         for name, plugin in wanted.items():
             if Path(name).name != name or name in ("", ".", ".."):
                 raise ValueError(f"Некорректное имя плагина Kimi: {name!r}")
-            root = components.kimi_plugin(plugin, destination=generated / name, dry_run=self.ctx.dry_run)
+            root = components.kimi_plugin(
+                plugin, destination=generated / name, dry_run=self.ctx.dry_run
+            )
             plugins.check_requirements(self.ctx, plugin.plugin, plugin.requirements)
             entry = existing.get(name) or {
-                "id": name, "root": str(root), "originalSource": str(root),
-                "source": "local-path", "installedAt": datetime.now(timezone.utc).isoformat(),
+                "id": name,
+                "root": str(root),
+                "originalSource": str(root),
+                "source": "local-path",
+                "installedAt": datetime.now(UTC).isoformat(),
             }
             merged.append({**entry, "origin": "custom", "enabled": True})
         self.ctx.say(f"  {path}: {len(wanted)} плагинов каталога")
@@ -304,7 +348,9 @@ class _Installation:
 
         sources = {}
         generated = adapters.data_dir() / "generated" / "kimi"
-        aliases = components.skill_aliases(result.enabled_skills, catalog) if agents else {}
+        aliases = (
+            components.skill_aliases(result.enabled_skills, catalog) if agents else {}
+        )
         for agent in agents:
             if not adapters.supports(agent, "kimi"):
                 continue
@@ -312,7 +358,9 @@ class _Installation:
                 components.render_kimi_agent(agent.path, skill_names=aliases)
                 source = generated / "agents" / f"{agent.name}.md"
             else:
-                source = components.materialize_agent(agent.path, agent.name, skill_names=aliases)
+                source = components.materialize_agent(
+                    agent.path, agent.name, skill_names=aliases
+                )
             sources[f"{agent.name}.md"] = source
         self.links("agents", sources)
 
@@ -326,16 +374,22 @@ class _Installation:
             self.ctx.errors += 1
 
 
-def install_kimi(ctx: Ctx, *, skip_seed: bool = False, skip_settings: bool = False) -> None:
+def install_kimi(
+    ctx: Ctx, *, skip_seed: bool = False, skip_settings: bool = False
+) -> None:
     home = kimi_home()
     try:
         if ctx.dry_run:
-            _Installation(ctx, home).apply(skip_seed=skip_seed, skip_settings=skip_settings)
+            _Installation(ctx, home).apply(
+                skip_seed=skip_seed, skip_settings=skip_settings
+            )
             return
         home.mkdir(parents=True, exist_ok=True)
         with (home / ".start.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            _Installation(ctx, home).apply(skip_seed=skip_seed, skip_settings=skip_settings)
+            _Installation(ctx, home).apply(
+                skip_seed=skip_seed, skip_settings=skip_settings
+            )
     except (OSError, ValueError, YAMLError, adapters.AdapterError) as error:
         ctx.say(f"  ! Kimi: {error}")
         ctx.errors += 1

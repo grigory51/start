@@ -9,8 +9,8 @@ import tomllib
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from cli import config
 from cli.ai import codex
@@ -28,7 +28,12 @@ class CodexConfigTests(unittest.TestCase):
             root = Path(raw).resolve()
             codex_home = root / ".codex"
             generated = (
-                root / "data" / "start" / "generated" / "codex" / "agents"
+                root
+                / "data"
+                / "start"
+                / "generated"
+                / "codex"
+                / "agents"
                 / "architect.toml"
             )
             generated.parent.mkdir(parents=True)
@@ -117,15 +122,17 @@ class CodexConfigTests(unittest.TestCase):
                 / "SKILL.md"
             )
             sites_skill.parent.mkdir(parents=True)
-            sites_skill.write_text("---\nname: sites-building\ndescription: Test\n---\n")
+            sites_skill.write_text(
+                "---\nname: sites-building\ndescription: Test\n---\n"
+            )
             (codex_home / "config.toml").write_text(
                 'model = "custom"\n'
-                '[[skills.config]]\n'
+                "[[skills.config]]\n"
                 f'path = "{codex_home / "skills" / "canvas-design" / "SKILL.md"}"\n'
-                'enabled = true\n'
-                '[[skills.config]]\n'
+                "enabled = true\n"
+                "[[skills.config]]\n"
                 'path = "/foreign/SKILL.md"\n'
-                'enabled = false\n'
+                "enabled = false\n"
                 '[plugins."claude-mem@personal"]\nenabled = true\n'
                 '[plugins."sites@openai-bundled"]\nenabled = true\n'
                 '[plugins."foreign@other"]\nenabled = true\n'
@@ -133,9 +140,9 @@ class CodexConfigTests(unittest.TestCase):
                 'trusted_hash = "managed"\n'
                 '[hooks.state."foreign@other:hooks/hooks.json:session_start:0:0"]\n'
                 'trusted_hash = "foreign"\n'
-                '[tui]\nanimations = false\n'
+                "[tui]\nanimations = false\n"
                 '[mcp_servers.foreign]\ncommand = "foreign"\n'
-                '[features]\nforeign = true\nold_managed = true\n'
+                "[features]\nforeign = true\nold_managed = true\n"
             )
             (codex_home / ".start-config-managed.json").write_text(
                 '{"mcp": [], "features": ["old_managed"], "status_line": false}\n'
@@ -145,7 +152,9 @@ class CodexConfigTests(unittest.TestCase):
                 "use_colors": True,
             }
             with (
-                patch.dict(os.environ, {"HOME": str(home), "CODEX_HOME": str(codex_home)}),
+                patch.dict(
+                    os.environ, {"HOME": str(home), "CODEX_HOME": str(codex_home)}
+                ),
                 patch.object(config, "load_mcp", return_value=([], [])),
                 patch.object(
                     config,
@@ -188,7 +197,9 @@ class CodexConfigTests(unittest.TestCase):
             self.assertFalse(merged["features"]["apps"])
             self.assertNotIn("old_managed", merged["features"])
             self.assertEqual(merged["tui"]["status_line"], status["items"])
-            sidecar = json.loads((codex_home / ".start-config-managed.json").read_text())
+            sidecar = json.loads(
+                (codex_home / ".start-config-managed.json").read_text()
+            )
             self.assertEqual(sidecar["features"], ["apps"])
             self.assertEqual(
                 sidecar["plugin_overrides"],
@@ -207,7 +218,9 @@ class CodexConfigTests(unittest.TestCase):
             self.assertNotIn("Codex config", output.getvalue())
 
             with (
-                patch.dict(os.environ, {"HOME": str(home), "CODEX_HOME": str(codex_home)}),
+                patch.dict(
+                    os.environ, {"HOME": str(home), "CODEX_HOME": str(codex_home)}
+                ),
                 patch.object(config, "load_mcp", return_value=([], [])),
                 patch.object(
                     config,
@@ -223,7 +236,9 @@ class CodexConfigTests(unittest.TestCase):
             restored = tomllib.loads((codex_home / "config.toml").read_text())
             self.assertTrue(restored["plugins"]["sites@openai-bundled"]["enabled"])
             self.assertTrue(restored["skills"]["config"][0]["enabled"])
-            self.assertEqual(restored["skills"]["config"][1]["path"], "/foreign/SKILL.md")
+            self.assertEqual(
+                restored["skills"]["config"][1]["path"], "/foreign/SKILL.md"
+            )
             self.assertEqual(len(restored["skills"]["config"]), 2)
             restored_sidecar = json.loads(
                 (codex_home / ".start-config-managed.json").read_text()
@@ -237,9 +252,7 @@ class CodexConfigTests(unittest.TestCase):
             plugin_root = home / "source" / "demo"
             manifest = plugin_root / ".codex-plugin" / "plugin.json"
             manifest.parent.mkdir(parents=True)
-            manifest.write_text(
-                json.dumps({"name": "demo", "description": "Demo"})
-            )
+            manifest.write_text(json.dumps({"name": "demo", "description": "Demo"}))
             sidecar = home / ".agents" / "plugins" / ".start-managed.json"
             sidecar.parent.mkdir(parents=True)
             sidecar.write_text(
@@ -269,7 +282,9 @@ class CodexConfigTests(unittest.TestCase):
                         "XDG_DATA_HOME": str(home / ".local" / "share"),
                     },
                 ),
-                patch.object(codex, "_installed_plugins", return_value={"demo@personal"}),
+                patch.object(
+                    codex, "_installed_plugins", return_value={"demo@personal"}
+                ),
                 patch.object(codex, "_run_plugin_command", return_value=remove_failed),
             ):
                 ctx = Ctx(dry_run=False, force=False)
@@ -295,7 +310,9 @@ class CodexHookTests(unittest.TestCase):
             source.write_text("#!/usr/bin/env bash\n")
             codex_home = root / ".codex"
             with (
-                patch.dict(os.environ, {"HOME": str(root), "CODEX_HOME": str(codex_home)}),
+                patch.dict(
+                    os.environ, {"HOME": str(root), "CODEX_HOME": str(codex_home)}
+                ),
                 patch.object(codex, "REPO_DIR", root),
                 patch.object(config, "load_hooks", return_value=(entries, [])),
             ):
@@ -309,15 +326,41 @@ class CodexHookTests(unittest.TestCase):
 
 
 class RequirementTests(unittest.TestCase):
-    requirement = {'name': 'engine', 'check': 'probe', 'install': 'setup', 'hint': 'install engine'}
+    requirement = {
+        "name": "engine",
+        "check": "probe",
+        "install": "setup",
+        "hint": "install engine",
+    }
 
     def test_codex_checks_enabled_sources_once(self) -> None:
-        skills = [config.Skill(name, Path('/skills') / name, 'source', True,
-                               requirements=[self.requirement], platforms=platforms)
-                  for name, platforms in [('one', ('codex',)), ('two', ('codex',)), ('other', ('claude',))]]
-        with patch.object(codex.config, 'load', return_value=SimpleNamespace(warnings=[], enabled_skills=skills)), patch.object(
-            codex.adapters, 'codex_skill', return_value=Path('/generated/skill')
-        ), patch.object(codex, '_managed_link_set'), patch.object(codex.plugins, 'check_requirements') as check:
+        skills = [
+            config.Skill(
+                name,
+                Path("/skills") / name,
+                "source",
+                True,
+                requirements=[self.requirement],
+                platforms=platforms,
+            )
+            for name, platforms in [
+                ("one", ("codex",)),
+                ("two", ("codex",)),
+                ("other", ("claude",)),
+            ]
+        ]
+        with (
+            patch.object(
+                codex.config,
+                "load",
+                return_value=SimpleNamespace(warnings=[], enabled_skills=skills),
+            ),
+            patch.object(
+                codex.adapters, "codex_skill", return_value=Path("/generated/skill")
+            ),
+            patch.object(codex, "_managed_link_set"),
+            patch.object(codex.plugins, "check_requirements") as check,
+        ):
             ctx = Ctx(True, False)
             codex.install_skills(ctx)
-        check.assert_called_once_with(ctx, 'source', [self.requirement])
+        check.assert_called_once_with(ctx, "source", [self.requirement])

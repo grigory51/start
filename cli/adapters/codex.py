@@ -23,7 +23,6 @@ from .common import (
     data_dir,
 )
 
-
 _NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
@@ -102,7 +101,9 @@ def render_codex_agent(source: Path) -> str:
     skills = meta.get("skills")
     if isinstance(skills, list) and skills:
         names = ", ".join(str(item) for item in skills)
-        instructions += f"\n\nПо задаче используй релевантные доступные навыки из набора: {names}."
+        instructions += (
+            f"\n\nПо задаче используй релевантные доступные навыки из набора: {names}."
+        )
 
     tools = str(meta.get("tools") or "")
     is_orchestrator = "Agent(" in tools
@@ -146,7 +147,7 @@ def _copy_optional(source_root: Path, destination: Path, name: str) -> None:
         shutil.copy2(source, target)
 
 
-_HOOK_ADAPTER = r'''#!/usr/bin/env python3
+_HOOK_ADAPTER = r"""#!/usr/bin/env python3
 import json, os, re, subprocess, sys
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 commands = json.load(open(os.path.join(root, "hooks", "original-commands.json")))
@@ -192,7 +193,7 @@ for item in payloads:
     result = subprocess.run(command, shell=shell, input=json.dumps(item), text=True, env=command_env)
     if result.returncode:
         raise SystemExit(result.returncode)
-'''
+"""
 
 
 def _adapt_hooks(source: Path, destination: Path) -> None:
@@ -273,9 +274,13 @@ def _command_skill(source: Path, destination: Path) -> None:
     )
 
 
-def _generate_codex_plugin(plugin: config.Plugin, destination: Path | None = None) -> Path:
+def _generate_codex_plugin(
+    plugin: config.Plugin, destination: Path | None = None
+) -> Path:
     """Generate a valid Codex bundle for a Claude-native plugin."""
-    destination = destination or data_dir() / "generated" / "codex" / "plugins" / plugin.plugin
+    destination = (
+        destination or data_dir() / "generated" / "codex" / "plugins" / plugin.plugin
+    )
     staged = destination.with_name(destination.name + ".next")
     if staged.exists():
         shutil.rmtree(staged)
@@ -316,7 +321,8 @@ def _generate_codex_plugin(plugin: config.Plugin, destination: Path | None = Non
     manifest["interface"] = interface
 
     skills = [
-        skill for skill in _skill_roots(source_root, "claude")
+        skill
+        for skill in _skill_roots(source_root, "claude")
         if skill.name not in plugin.exclude_skills
     ]
     commands_dir = source_root / "commands"
@@ -376,7 +382,10 @@ def codex_plugin(
             if skill.name in plugin.exclude_skills:
                 continue
             normalized_skill_text(skill / "SKILL.md")
-        return destination or data_dir() / "generated" / "codex" / "plugins" / plugin.plugin
+        return (
+            destination
+            or data_dir() / "generated" / "codex" / "plugins" / plugin.plugin
+        )
 
     if not native:
         return _generate_codex_plugin(plugin, destination)
@@ -392,7 +401,9 @@ def codex_plugin(
         except AdapterError:
             invalid_undeclared.append(skill_file)
 
-    destination = destination or data_dir() / "generated" / "codex" / "plugins" / plugin.plugin
+    destination = (
+        destination or data_dir() / "generated" / "codex" / "plugins" / plugin.plugin
+    )
     staged = destination.with_name(destination.name + ".next")
     if staged.exists():
         shutil.rmtree(staged)
@@ -406,7 +417,9 @@ def codex_plugin(
         manifest.pop("hooks")
         _adapt_hooks(hooks, staged)
     if hooks or plugin.exclude_skills:
-        manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+        manifest_path.write_text(
+            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
+        )
     for skill_file in invalid_undeclared:
         (staged / skill_file.relative_to(native)).unlink(missing_ok=True)
     errors = validate_codex_plugin(staged, plugin.plugin)
@@ -432,4 +445,3 @@ def validate_codex_plugin(
     if "hooks" in manifest and not allow_legacy_hooks:
         errors.append("hooks не должны объявляться в plugin.json")
     return errors
-

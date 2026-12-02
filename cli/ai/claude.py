@@ -25,8 +25,7 @@ import json
 import os
 from pathlib import Path
 
-from .. import adapters, config
-from .. import plugins
+from .. import adapters, config, plugins
 from ..config import REPO_DIR
 from ..install import (
     CLAUDE_DIR,
@@ -38,9 +37,10 @@ from ..install import (
     link,
 )
 
-
 # CLAUDE_HOME задаёт каталог .claude, а не расположение пользовательского .claude.json.
-CLAUDE_JSON = Path(os.environ.get("CLAUDE_AGENTS_CLAUDE_JSON", Path.home() / ".claude.json"))
+CLAUDE_JSON = Path(
+    os.environ.get("CLAUDE_AGENTS_CLAUDE_JSON", Path.home() / ".claude.json")
+)
 
 
 def _is_our_mirror(d) -> bool:
@@ -87,7 +87,9 @@ def install_agents(ctx: Ctx) -> None:
         ctx.say(f"  ! {w}")
         ctx.errors += 1
     for agent in agents:
-        for warning in adapters.agent_skill_warnings(agent, "claude", skills, plugin_list):
+        for warning in adapters.agent_skill_warnings(
+            agent, "claude", skills, plugin_list
+        ):
             ctx.say(f"  ! {warning}")
     wanted = {a.name + ".md" for a in agents}
 
@@ -95,15 +97,20 @@ def install_agents(ctx: Ctx) -> None:
     # Пропускаем, если папку только что освободили (мигрировали).
     if not migrated and dst_root.is_dir() and not dst_root.is_symlink():
         for entry in sorted(dst_root.iterdir()):
-            if entry.is_symlink() and _is_ours(_readlink(entry)) and entry.name not in wanted:
+            if (
+                entry.is_symlink()
+                and _is_ours(_readlink(entry))
+                and entry.name not in wanted
+            ):
                 ctx.say(f"  - {entry.name} больше не активен — удаляю symlink")
                 ctx.do(f"rm {entry}", entry.unlink)
 
     changed = 0
     for a in agents:
         source = adapters.claude_agent(a)
-        st = link(ctx, source, dst_root / (a.name + ".md"),
-                  assume_absent=migrated, quiet=True)
+        st = link(
+            ctx, source, dst_root / (a.name + ".md"), assume_absent=migrated, quiet=True
+        )
         changed += st == "linked"
     delta = f", изменено {changed}" if changed else " — без изменений"
     ag = _plural(len(agents), "агент", "агента", "агентов")
@@ -128,8 +135,14 @@ def _mirror_skill(ctx: Ctx, skill: config.Skill, dst) -> tuple[int, int]:
     # 1) per-file зеркало записей верхнего уровня source-папки скила.
     src_entries = {p.name: p for p in sorted(skill.path.iterdir())}
     for name, src in src_entries.items():
-        st = link(ctx, src, dst / name, kind="/" if src.is_dir() else "",
-                  assume_absent=migrated, quiet=True)
+        st = link(
+            ctx,
+            src,
+            dst / name,
+            kind="/" if src.is_dir() else "",
+            assume_absent=migrated,
+            quiet=True,
+        )
         linked += st == "linked"
 
     total = len(src_entries)
@@ -146,9 +159,14 @@ def _mirror_skill(ctx: Ctx, skill: config.Skill, dst) -> tuple[int, int]:
     if not migrated and dst.is_dir() and not dst.is_symlink():
         wanted = set(src_entries)
         for entry in sorted(dst.iterdir()):
-            if (entry.is_symlink() and _is_ours(_readlink(entry))
-                    and entry.name not in wanted):
-                ctx.say(f"  - {skill.name}/{entry.name} больше не актуален — удаляю symlink")
+            if (
+                entry.is_symlink()
+                and _is_ours(_readlink(entry))
+                and entry.name not in wanted
+            ):
+                ctx.say(
+                    f"  - {skill.name}/{entry.name} больше не актуален — удаляю symlink"
+                )
                 ctx.do(f"rm {entry}", entry.unlink)
 
     return total, linked
@@ -182,16 +200,25 @@ def install_skills(ctx: Ctx) -> None:
         for path in adapters._skill_roots(native, "codex"):
             if path.name in plugin.exclude_skills:
                 continue
-            existing = next((skill for skill in skills if skill.name == path.name), None)
+            existing = next(
+                (skill for skill in skills if skill.name == path.name), None
+            )
             if existing is not None:
                 if existing.path.resolve() != path.resolve():
-                    ctx.say(f"  ! {plugin.source}: конфликт имени навыка '{path.name}' с {existing.source}")
+                    ctx.say(
+                        f"  ! {plugin.source}: конфликт имени навыка '{path.name}' с {existing.source}"
+                    )
                     ctx.errors += 1
                 continue
-            skills.append(config.Skill(
-                name=path.name, path=path, source=plugin.source,
-                enabled=True, requirements=plugin.requirements,
-            ))
+            skills.append(
+                config.Skill(
+                    name=path.name,
+                    path=path,
+                    source=plugin.source,
+                    enabled=True,
+                    requirements=plugin.requirements,
+                )
+            )
     wanted = {s.name for s in skills}
 
     # (a) Чистка верхнего уровня: скил выпал из конфига/репо/выключен.
@@ -296,14 +323,24 @@ def install_rules(ctx: Ctx) -> None:
     # сразу после миграции папки. Чужое не трогаем.
     if not migrated and dst_root.is_dir() and not dst_root.is_symlink():
         for entry in sorted(dst_root.iterdir()):
-            if entry.is_symlink() and _is_ours(_readlink(entry)) and entry.name not in wanted:
+            if (
+                entry.is_symlink()
+                and _is_ours(_readlink(entry))
+                and entry.name not in wanted
+            ):
                 ctx.say(f"  - {entry.name} больше не активно — удаляю symlink")
                 ctx.do(f"rm {entry}", entry.unlink)
 
     changed = 0
     for src in entries:
-        st = link(ctx, src, dst_root / src.name,
-                  kind="/" if src.is_dir() else "", assume_absent=migrated, quiet=True)
+        st = link(
+            ctx,
+            src,
+            dst_root / src.name,
+            kind="/" if src.is_dir() else "",
+            assume_absent=migrated,
+            quiet=True,
+        )
         changed += st == "linked"
     delta = f", изменено {changed}" if changed else " — без изменений"
     rl = _plural(len(entries), "правило", "правила", "правил")
@@ -323,8 +360,9 @@ def install_statusline(ctx: Ctx) -> None:
     link(ctx, src, CLAUDE_DIR / sl["dest"])
     # Зависимости команды statusline (напр. node для .mjs): без них CC молча не
     # запускает статусбар — проверяем и подсказываем, как поставить.
-    plugins.check_requirements(ctx, "config.toml [statusline]",
-                               sl.get("requirements", []))
+    plugins.check_requirements(
+        ctx, "config.toml [statusline]", sl.get("requirements", [])
+    )
     ctx.say()
 
 
@@ -342,8 +380,11 @@ def normalize_server(server: dict) -> dict:
 def build_mcp_fragment() -> dict[str, dict]:
     """Включённые inline-MCP из config.toml → {name: server-spec}."""
     mcp, _ = config.load_mcp()
-    return {m.name: normalize_server(m.server) for m in mcp
-            if m.enabled and m.server and "claude" in m.platforms}
+    return {
+        m.name: normalize_server(m.server)
+        for m in mcp
+        if m.enabled and m.server and "claude" in m.platforms
+    }
 
 
 def _read() -> tuple[dict, bool]:
@@ -376,7 +417,9 @@ def merge_mcp(prev_keys: list[str], *, dry_run: bool = False) -> tuple[int, list
 
     data, ok = _read()
     if not ok:
-        print("  ! ~/.claude.json не распарсился — MCP-merge пропущен (файл не тронут).")
+        print(
+            "  ! ~/.claude.json не распарсился — MCP-merge пропущен (файл не тронут)."
+        )
         return 1, prev_keys  # сохраняем прошлое владение, файл не меняем
 
     node = data.get("mcpServers")

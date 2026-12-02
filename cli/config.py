@@ -13,9 +13,9 @@
 
 from __future__ import annotations
 
-import sys
 import json
 import re
+import sys
 import tomllib
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -47,8 +47,14 @@ def _file_values(value: Any, root: Path, *, read: bool = False) -> Any:
         return value
     if "$file" not in value:
         return {key: _file_values(item, root, read=read) for key, item in value.items()}
-    if set(value) != {"$file"} or not isinstance(value["$file"], str) or not value["$file"].strip():
-        raise FileValueError("Ссылка $file требует единственный непустой строковый путь")
+    if (
+        set(value) != {"$file"}
+        or not isinstance(value["$file"], str)
+        or not value["$file"].strip()
+    ):
+        raise FileValueError(
+            "Ссылка $file требует единственный непустой строковый путь"
+        )
     path = root / Path(value["$file"]).expanduser()
     if not read:
         return {"$file": str(path.absolute())}
@@ -64,6 +70,7 @@ def _file_values(value: Any, root: Path, *, read: bool = False) -> Any:
 @dataclass
 class ConfigContext:
     """Каталог с разрешёнными путями и источником проектных изменений."""
+
     document: dict
     local: dict
     root: Path
@@ -74,8 +81,12 @@ class ConfigContext:
 def _merge_tables(base: dict, overlay: dict) -> dict:
     result = deepcopy(base)
     for key, value in overlay.items():
-        if (isinstance(value, dict) and isinstance(result.get(key), dict)
-                and "$file" not in value and "$file" not in result[key]):
+        if (
+            isinstance(value, dict)
+            and isinstance(result.get(key), dict)
+            and "$file" not in value
+            and "$file" not in result[key]
+        ):
             result[key] = _merge_tables(result[key], value)
         else:
             result[key] = deepcopy(value)
@@ -112,21 +123,35 @@ def _local_sections(document: dict) -> dict:
     if not isinstance(local, dict) or set(local) - {"ai"}:
         raise ValueError("Поддерживается только local.ai")
     ai = local.get("ai", {})
-    if not isinstance(ai, dict) or set(ai) - {"skills", "agents", "plugins", "mcp", "hooks"}:
+    if not isinstance(ai, dict) or set(ai) - {
+        "skills",
+        "agents",
+        "plugins",
+        "mcp",
+        "hooks",
+    }:
         raise ValueError("Неизвестная секция local.ai")
     if any(not isinstance(value, dict) for value in ai.values()):
         raise ValueError("local.ai содержит таблицы переопределений")
     return ai
 
 
-def _apply_catalog_local(ai: dict, local: dict, aliases: dict[str, dict[str, str]],
-                         root: Path, touched: dict[str, set[str]] | None = None) -> None:
+def _apply_catalog_local(
+    ai: dict,
+    local: dict,
+    aliases: dict[str, dict[str, str]],
+    root: Path,
+    touched: dict[str, set[str]] | None = None,
+) -> None:
     for section, overrides in local.items():
         key = "name" if section == "mcp" else "path"
         entries = {entry[key]: entry for entry in _catalog_entries(ai, section)}
         for name, enabled in overrides.items():
-            resolved = name if section == "mcp" else aliases.get(section, {}).get(
-                name, str((root / name).resolve()))
+            resolved = (
+                name
+                if section == "mcp"
+                else aliases.get(section, {}).get(name, str((root / name).resolve()))
+            )
             if resolved not in entries:
                 raise ValueError(f"local.ai.{section}: неизвестный источник {name}")
             _validate_enabled(section, enabled)
@@ -139,7 +164,9 @@ def _validate_enabled(section: str, enabled: object) -> None:
     if section in {"skills", "agents"}:
         if enabled is False:
             return
-        if not isinstance(enabled, list) or any(not isinstance(v, str) for v in enabled):
+        if not isinstance(enabled, list) or any(
+            not isinstance(v, str) for v in enabled
+        ):
             raise ValueError(f"ai.{section}.enabled требует список имён или false")
     elif not isinstance(enabled, bool):
         raise ValueError(f"ai.{section}.enabled требует bool")
@@ -194,7 +221,12 @@ def load_project(path: Path) -> ConfigContext:
         raise ValueError("start.toml поддерживает только ai и local.ai")
     project_ai = project.get("ai", {})
     if not isinstance(project_ai, dict) or set(project_ai) - {
-        "mcp", "skills", "agents", "plugins", "hooks", "platforms"
+        "mcp",
+        "skills",
+        "agents",
+        "plugins",
+        "hooks",
+        "platforms",
     }:
         raise ValueError("Неизвестная секция ai в start.toml")
     context = global_context()
@@ -224,7 +256,9 @@ def load_project(path: Path) -> ConfigContext:
             merged = _merge_tables(entries.get(name, {}), entry)
             if section == "mcp" and not isinstance(merged.get("server"), dict):
                 raise ValueError(f"ai.mcp {name}: новый сервер требует server")
-            if section == "hooks" and not isinstance(merged.get("events"), (list, dict)):
+            if section == "hooks" and not isinstance(
+                merged.get("events"), (list, dict)
+            ):
                 raise ValueError(f"ai.hooks {name}: требуется events")
             if "platforms" in merged:
                 warnings: list[str] = []
@@ -251,7 +285,9 @@ def load_project(path: Path) -> ConfigContext:
     base_ai["platforms"] = _merge_tables(base_ai.get("platforms", {}), platforms)
     if platforms:
         touched["platforms"] = set(platforms)
-    _apply_catalog_local(base_ai, _local_sections(project), aliases, path.parent, touched)
+    _apply_catalog_local(
+        base_ai, _local_sections(project), aliases, path.parent, touched
+    )
     context.root = path.parent
     context.project_keys = touched
     context.project_document = project
@@ -260,13 +296,15 @@ def load_project(path: Path) -> ConfigContext:
 
 # --- модель -------------------------------------------------------------------
 
+
 @dataclass
 class Skill:
     """Найденный скил: имя папки, абсолютный путь, источник, статус."""
+
     name: str
     path: Path
-    source: str          # path источника из config.toml
-    enabled: bool        # эффективный: имя в enabled-спеке (с учётом local overlay)
+    source: str  # path источника из config.toml
+    enabled: bool  # эффективный: имя в enabled-спеке (с учётом local overlay)
     description: str = ""
     # Внешние зависимости из [[skills.requirements]] источника: [{name, check, hint}].
     # check — shell-команда проверки наличия (rc 0 = есть); hint — как поставить.
@@ -279,9 +317,10 @@ class Skill:
 @dataclass
 class Agent:
     """Найденный агент: имя файла без .md, путь, источник, описание из frontmatter."""
+
     name: str
     path: Path
-    source: str = ""     # path источника из config.toml ([[agents]])
+    source: str = ""  # path источника из config.toml ([[agents]])
     description: str = ""
     platforms: tuple[str, ...] = PLATFORMS
 
@@ -294,10 +333,11 @@ class Plugin:
     (override полями в config.toml). enabled — bool (плагин атомарен). seed-сборка
     и enabledPlugins ведутся по паре (plugin, marketplace).
     """
-    path: Path           # абсолютный корень плагина (каталог с .claude-plugin/)
-    source: str          # rel-path источника из config.toml ([[plugins]])
-    marketplace: str     # marketplace name (из marketplace.json или override)
-    plugin: str          # plugin name (из marketplace.json/plugin.json или override)
+
+    path: Path  # абсолютный корень плагина (каталог с .claude-plugin/)
+    source: str  # rel-path источника из config.toml ([[plugins]])
+    marketplace: str  # marketplace name (из marketplace.json или override)
+    plugin: str  # plugin name (из marketplace.json/plugin.json или override)
     enabled: bool
     description: str = ""
     # Команды SessionStart-хуков плагина (из hooks/hooks.json) — для предупреждения.
@@ -327,6 +367,7 @@ class McpServer:
     inline-спека [mcp.server] (command/args/env | url/headers). enabled — bool
     (с учётом local overlay). enabled_base/enabled_local — для TUI (local/global).
     """
+
     name: str
     enabled: bool
     server: dict | None = None  # inline-спека {command,args,env|url,headers}
@@ -339,6 +380,7 @@ class McpServer:
 @dataclass
 class TaskFilter:
     """Поле фильтра интерактивной задачи; options пуст для свободного ввода."""
+
     name: str
     label: str
     default: str = ""
@@ -355,10 +397,11 @@ class Task:
     Для run sudo является пометкой, сам sudo задаётся командой; для view менеджер
     получает sudo timestamp и TaskContext запускает команды привилегированно.
     """
+
     name: str
     title: str
     description: str
-    run: dict[str, str]        # platform (sys.platform) -> команда
+    run: dict[str, str]  # platform (sys.platform) -> команда
     sudo: bool = False
     view: dict[str, str] = field(default_factory=dict)
     filters: list[TaskFilter] = field(default_factory=list)
@@ -379,6 +422,7 @@ class Task:
 @dataclass
 class ConfigResult:
     """Результат разбора конфига для дальнейшей линковки и UI."""
+
     skills: list[Skill] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -407,6 +451,7 @@ def _read_description(path: Path, key: str = "description") -> str:
 
 
 # --- чтение -------------------------------------------------------------------
+
 
 def _load_doc(path: Path, warnings: list[str]) -> dict:
     """Прочитать TOML-файл. {} если файла нет/ошибка разбора."""
@@ -445,7 +490,9 @@ def _platforms(entry: dict, rel: str, warnings: list[str]) -> tuple[str, ...]:
     if isinstance(raw, str):
         raw = [raw]
     if not isinstance(raw, list):
-        warnings.append(f"{rel}: platforms должен быть списком — использую все платформы")
+        warnings.append(
+            f"{rel}: platforms должен быть списком — использую все платформы"
+        )
         return PLATFORMS
     out: list[str] = []
     for item in raw:
@@ -473,7 +520,9 @@ def _commands(doc: dict) -> dict:
     return c if isinstance(c, dict) else {}
 
 
-def _entries(doc: dict, fname: str, warnings: list[str], key: str = "skills") -> list[dict]:
+def _entries(
+    doc: dict, fname: str, warnings: list[str], key: str = "skills"
+) -> list[dict]:
     """[[key]] из документа, отфильтрованные по наличию path (key: skills/agents)."""
     out: list[dict] = []
     for entry in doc.get(key, []):
@@ -484,8 +533,9 @@ def _entries(doc: dict, fname: str, warnings: list[str], key: str = "skills") ->
     return out
 
 
-def _sources(doc: dict, warnings: list[str],
-             key: str = "skills") -> list[tuple[str, dict]]:
+def _sources(
+    doc: dict, warnings: list[str], key: str = "skills"
+) -> list[tuple[str, dict]]:
     """[[key]]-источники из config.toml как [(path, entry)] в порядке файла.
 
     key — какую секцию читать ([[skills]] или [[agents]]). Дубль path: первый
@@ -554,7 +604,7 @@ def load(context: ConfigContext | None = None) -> ConfigResult:
     совсем (даже из UI).
     """
     res = ConfigResult()
-    base = (context.document if context else _load_doc(CONFIG, res.warnings))
+    base = context.document if context else _load_doc(CONFIG, res.warnings)
     _legacy_schema_warning(base, res.warnings)
     lsec = (context.local if context else _load_local(res.warnings)).get("skills", {})
 
@@ -568,20 +618,26 @@ def load(context: ConfigContext | None = None) -> ConfigResult:
         if not root.is_dir():
             res.warnings.append(
                 f"источник не найден: {rel} (нет папки; для сабмодуля — "
-                f"git submodule update --init)")
+                f"git submodule update --init)"
+            )
             continue
 
         exclude = set(entry.get("exclude", []))
         requirements = _parse_requirements(entry, rel, res.warnings)
-        available = ({root.name: root} if is_skill(root)
-                     else {p.name: p for p in root.iterdir() if is_skill(p)})
+        available = (
+            {root.name: root}
+            if is_skill(root)
+            else {p.name: p for p in root.iterdir() if is_skill(p)}
+        )
 
         spec = _effective_spec(lsec, rel, entry)
         selected = _select_names(spec, list(available))
         # Имена из `enabled`, которых нет в источнике — предупреждаем.
         for n in spec:
             if n != "*" and n not in available:
-                res.warnings.append(f"{rel}: скил '{n}' не найден (нет папки с SKILL.md)")
+                res.warnings.append(
+                    f"{rel}: скил '{n}' не найден (нет папки с SKILL.md)"
+                )
 
         for n in sorted(available):
             if n in exclude:
@@ -589,10 +645,13 @@ def load(context: ConfigContext | None = None) -> ConfigResult:
             if n in seen:
                 res.warnings.append(
                     f"дубль имени скила '{n}': {rel} — пропуск "
-                    f"(уже взят из {seen[n].source})")
+                    f"(уже взят из {seen[n].source})"
+                )
                 continue
             seen[n] = Skill(
-                name=n, path=available[n], source=rel,
+                name=n,
+                path=available[n],
+                source=rel,
                 enabled=n in selected,
                 description=_read_description(available[n] / "SKILL.md"),
                 requirements=requirements,
@@ -605,7 +664,9 @@ def load(context: ConfigContext | None = None) -> ConfigResult:
     return res
 
 
-def _discover_agents(context: ConfigContext | None = None) -> tuple[list[Agent], list[str]]:
+def _discover_agents(
+    context: ConfigContext | None = None,
+) -> tuple[list[Agent], list[str]]:
     """Все агенты из [[agents]]-источников config.toml и warnings.
 
     Зеркало skill-цикла в load(): источники в порядке config.toml, внутри —
@@ -613,7 +674,7 @@ def _discover_agents(context: ConfigContext | None = None) -> tuple[list[Agent],
     (как у скилов). Линкуются только включённые `enabled`-списком.
     """
     warnings: list[str] = []
-    base = (context.document if context else _load_doc(CONFIG, warnings))
+    base = context.document if context else _load_doc(CONFIG, warnings)
     _legacy_schema_warning(base, warnings)
     lsec = (context.local if context else _load_local(warnings)).get("agents", {})
 
@@ -623,7 +684,8 @@ def _discover_agents(context: ConfigContext | None = None) -> tuple[list[Agent],
         if not root.is_dir():
             warnings.append(
                 f"источник агентов не найден: {rel} (нет папки; для сабмодуля — "
-                f"git submodule update --init)")
+                f"git submodule update --init)"
+            )
             continue
 
         exclude = set(entry.get("exclude", []))
@@ -644,11 +706,16 @@ def _discover_agents(context: ConfigContext | None = None) -> tuple[list[Agent],
             if n in seen:
                 warnings.append(
                     f"дубль имени агента '{n}': {rel} — пропуск "
-                    f"(уже взят из {seen[n].source})")
+                    f"(уже взят из {seen[n].source})"
+                )
                 continue
-            seen[n] = Agent(name=n, path=available[n], source=rel,
-                            description=_read_description(available[n]),
-                            platforms=_platforms(entry, rel, warnings))
+            seen[n] = Agent(
+                name=n,
+                path=available[n],
+                source=rel,
+                description=_read_description(available[n]),
+                platforms=_platforms(entry, rel, warnings),
+            )
     return list(seen.values()), warnings
 
 
@@ -659,6 +726,7 @@ def load_agents(context: ConfigContext | None = None) -> list[Agent]:
 
 
 # --- плагины (нативные CC) ----------------------------------------------------
+
 
 def _bool_enabled(entry: dict) -> bool:
     """`enabled` источника как bool. Дефолт True."""
@@ -737,7 +805,9 @@ def _native_plugin_paths(root: Path) -> dict[str, Path]:
         matches = sorted(root.glob(f"*/{marker}")) + sorted(root.glob(f"*/*/{marker}"))
         if matches:
             found[platform] = matches[0].parent.parent
-    if (root / "kimi.plugin.json").is_file() or (root / ".kimi-plugin" / "plugin.json").is_file():
+    if (root / "kimi.plugin.json").is_file() or (
+        root / ".kimi-plugin" / "plugin.json"
+    ).is_file():
         found["kimi"] = root
     return found
 
@@ -805,7 +875,9 @@ def _parse_requirements(entry: dict, rel: str, warnings: list[str]) -> list[dict
         requirement = {"name": name, "check": check, "hint": hint}
         install = req.get("install", "")
         if not isinstance(install, str):
-            warnings.append(f"{rel}: requirements.install должен быть строкой — пропуск")
+            warnings.append(
+                f"{rel}: requirements.install должен быть строкой — пропуск"
+            )
             continue
         if install.strip():
             requirement["install"] = install.strip()
@@ -813,14 +885,16 @@ def _parse_requirements(entry: dict, rel: str, warnings: list[str]) -> list[dict
     return out
 
 
-def _discover_plugins(context: ConfigContext | None = None) -> tuple[list[Plugin], list[str]]:
+def _discover_plugins(
+    context: ConfigContext | None = None,
+) -> tuple[list[Plugin], list[str]]:
     """Все плагины из [[plugins]]-источников config.toml + warnings.
 
     path → корень плагина (каталог с .claude-plugin/). marketplace/plugin читаются
     из манифеста (override полями marketplace/plugin в записи). Дубль ref → warning.
     """
     warnings: list[str] = []
-    base = (context.document if context else _load_doc(CONFIG, warnings))
+    base = context.document if context else _load_doc(CONFIG, warnings)
     _legacy_schema_warning(base, warnings)
     lsec = (context.local if context else _load_local(warnings)).get("plugins", {})
 
@@ -831,7 +905,8 @@ def _discover_plugins(context: ConfigContext | None = None) -> tuple[list[Plugin
         if not native:
             warnings.append(
                 f"источник плагина не найден или без native manifest: {rel} "
-                f"(для сабмодуля — git submodule update --init)")
+                f"(для сабмодуля — git submodule update --init)"
+            )
             continue
 
         mp_name, plugin_name, description = _plugin_metadata(root, native)
@@ -840,20 +915,24 @@ def _discover_plugins(context: ConfigContext | None = None) -> tuple[list[Plugin
         if not mp_name or not plugin_name:
             warnings.append(
                 f"{rel}: не удалось определить marketplace/plugin "
-                f"(укажите вручную полями marketplace/plugin) — пропуск")
+                f"(укажите вручную полями marketplace/plugin) — пропуск"
+            )
             continue
 
         ref = f"{plugin_name}@{mp_name}"
         if ref in seen:
             warnings.append(
-                f"дубль плагина '{ref}': {rel} — пропуск (уже взят из {seen[ref].source})")
+                f"дубль плагина '{ref}': {rel} — пропуск (уже взят из {seen[ref].source})"
+            )
             continue
         platforms = _platforms(entry, rel, warnings)
         if set(native) == {"kimi"}:
             platforms = tuple(p for p in platforms if p == "kimi")
         seen[ref] = Plugin(
-            path=root, source=rel,
-            marketplace=mp_name, plugin=plugin_name,
+            path=root,
+            source=rel,
+            marketplace=mp_name,
+            plugin=plugin_name,
             enabled=_effective_bool(lsec, rel, entry),
             description=description,
             session_start_hooks=(
@@ -861,7 +940,9 @@ def _discover_plugins(context: ConfigContext | None = None) -> tuple[list[Plugin
             ),
             requirements=_parse_requirements(entry, rel, warnings),
             enabled_base=_bool_enabled(entry),
-            enabled_local=(_bool_enabled({"enabled": lsec[rel]}) if rel in lsec else None),
+            enabled_local=(
+                _bool_enabled({"enabled": lsec[rel]}) if rel in lsec else None
+            ),
             platforms=platforms,
             platform_paths=native,
             exclude_skills=tuple(str(name) for name in entry.get("exclude_skills", [])),
@@ -876,6 +957,7 @@ def load_plugins(context: ConfigContext | None = None) -> list[Plugin]:
 
 
 # --- MCP-серверы --------------------------------------------------------------
+
 
 def load_statusline(platform: str = "claude") -> dict | None:
     """`[statusline]` из config.toml: {path, dest, command, requirements} или None.
@@ -909,8 +991,12 @@ def load_statusline(platform: str = "claude") -> dict | None:
         return None
     dest = (sl.get("dest") or Path(path).name).strip()
     requirements = _parse_requirements(sl, "config.toml [statusline]", warnings)
-    return {"path": path, "dest": dest, "command": command,
-            "requirements": requirements}
+    return {
+        "path": path,
+        "dest": dest,
+        "command": command,
+        "requirements": requirements,
+    }
 
 
 def load_env() -> dict[str, str]:
@@ -927,21 +1013,25 @@ def load_env() -> dict[str, str]:
     return {str(k): str(v) for k, v in env.items()}
 
 
-def load_codex_flags(section: Literal["features", "plugins", "skills"],
-                     context: ConfigContext | None = None) -> dict[str, bool]:
+def load_codex_flags(
+    section: Literal["features", "plugins", "skills"],
+    context: ConfigContext | None = None,
+) -> dict[str, bool]:
     """Bool-флаги `[ai.platforms.codex.<section>]` из config.toml."""
     warnings: list[str] = []
-    base = (context.document if context else _load_doc(CONFIG, warnings))
+    base = context.document if context else _load_doc(CONFIG, warnings)
     flags = _ai(base).get("platforms", {}).get("codex", {}).get(section, {})
     if not isinstance(flags, dict):
         return {}
     return {str(key): value for key, value in flags.items() if isinstance(value, bool)}
 
 
-def load_hooks(platform: str, context: ConfigContext | None = None) -> tuple[list[dict], list[str]]:
+def load_hooks(
+    platform: str, context: ConfigContext | None = None
+) -> tuple[list[dict], list[str]]:
     """Loose hooks enabled for a platform."""
     warnings: list[str] = []
-    base = (context.document if context else _load_doc(CONFIG, warnings))
+    base = context.document if context else _load_doc(CONFIG, warnings)
     out: list[dict] = []
     for entry in _ai(base).get("hooks", []):
         if not isinstance(entry, dict):
@@ -994,13 +1084,18 @@ def load_dotfiles() -> tuple[list[dict], list[str]]:
             continue
         if not target and not posthook:
             warnings.append(
-                f"[[files.dotfiles]] #{i}: нет ни target, ни posthook — пропуск")
+                f"[[files.dotfiles]] #{i}: нет ни target, ни posthook — пропуск"
+            )
             continue
         mode = item.get("mode", "symlink")
         if mode not in ("symlink", "sync") or (mode == "sync" and not target):
-            warnings.append(f"[[files.dotfiles]] #{i}: недопустимый mode={mode!r} или отсутствует target — пропуск")
+            warnings.append(
+                f"[[files.dotfiles]] #{i}: недопустимый mode={mode!r} или отсутствует target — пропуск"
+            )
             continue
-        out.append({"source": source, "target": target, "posthook": posthook, "mode": mode})
+        out.append(
+            {"source": source, "target": target, "posthook": posthook, "mode": mode}
+        )
     return out, warnings
 
 
@@ -1024,9 +1119,15 @@ def load_tasks() -> tuple[list[Task], list[str]]:
         name = str(item.get("name") or "").strip()
         run = item.get("run", {})
         view = item.get("view", {})
-        if not name or not isinstance(run, dict) or not isinstance(view, dict) or not (run or view):
+        if (
+            not name
+            or not isinstance(run, dict)
+            or not isinstance(view, dict)
+            or not (run or view)
+        ):
             warnings.append(
-                f"[[commands.tasks]] #{i}: нужен name и непустой run или view — пропуск")
+                f"[[commands.tasks]] #{i}: нужен name и непустой run или view — пропуск"
+            )
             continue
         try:
             refresh = float(item.get("refresh", 2))
@@ -1035,33 +1136,49 @@ def load_tasks() -> tuple[list[Task], list[str]]:
             filters: list[TaskFilter] = []
             for spec in item.get("filters", []):
                 key = spec["name"]
-                if not isinstance(key, str) or not re.fullmatch(r"[a-z][a-z0-9_-]*", key):
+                if not isinstance(key, str) or not re.fullmatch(
+                    r"[a-z][a-z0-9_-]*", key
+                ):
                     raise ValueError("некорректное имя фильтра")
                 if any(f.name == key for f in filters):
                     raise ValueError(f"повторный фильтр {key}")
                 options = spec.get("options", [])
-                if not isinstance(options, list) or any(not isinstance(o, str) for o in options):
+                if not isinstance(options, list) or any(
+                    not isinstance(o, str) for o in options
+                ):
                     raise ValueError("options должен быть списком строк")
                 default = str(spec.get("default", ""))
                 if options and default not in options:
                     raise ValueError(f"default фильтра {key} отсутствует в options")
-                filters.append(TaskFilter(key, str(spec.get("label", key)), default, tuple(options)))
-            if any(not isinstance(v, str) or not re.fullmatch(r"[a-zA-Z_][\w.]*:[a-zA-Z_]\w*", v) for v in view.values()):
+                filters.append(
+                    TaskFilter(
+                        key, str(spec.get("label", key)), default, tuple(options)
+                    )
+                )
+            if any(
+                not isinstance(v, str)
+                or not re.fullmatch(r"[a-zA-Z_][\w.]*:[a-zA-Z_]\w*", v)
+                for v in view.values()
+            ):
                 raise ValueError("view должен содержать ссылки module:function")
             if set(run) & set(view):
                 raise ValueError("run и view не могут задавать одну ОС одновременно")
         except (KeyError, TypeError, ValueError) as exc:
             warnings.append(f"задача '{name}': {exc} — пропуск")
             continue
-        out.append(Task(
-            name=name,
-            title=str(item.get("title") or name).strip(),
-            description=str(item.get("description") or "").strip(),
-            run={str(k): str(v) for k, v in run.items()},
-            sudo=bool(item.get("sudo", False)),
-            view=dict(view), filters=filters, refresh=refresh,
-            category=str(item.get("category") or "Общее").strip() or "Общее",
-        ))
+        out.append(
+            Task(
+                name=name,
+                title=str(item.get("title") or name).strip(),
+                description=str(item.get("description") or "").strip(),
+                run={str(k): str(v) for k, v in run.items()},
+                sudo=bool(item.get("sudo", False)),
+                view=dict(view),
+                filters=filters,
+                refresh=refresh,
+                category=str(item.get("category") or "Общее").strip() or "Общее",
+            )
+        )
     return out, warnings
 
 
@@ -1073,9 +1190,13 @@ def load_mcp(context: ConfigContext | None = None) -> tuple[list[McpServer], lis
     inline [ai.mcp.server]. Локальный файл расширяет каталог; дубль name → warning.
     """
     warnings: list[str] = []
-    base = (context.document if context else _load_doc(CONFIG, warnings))
+    base = context.document if context else _load_doc(CONFIG, warnings)
     _legacy_schema_warning(base, warnings)
-    local_doc = {"local": {"ai": context.local}} if context else _load_doc(CONFIG_LOCAL, warnings)
+    local_doc = (
+        {"local": {"ai": context.local}}
+        if context
+        else _load_doc(CONFIG_LOCAL, warnings)
+    )
     local = local_doc.get("local", {})
     local_ai = local.get("ai", {}) if isinstance(local, dict) else {}
     lsec = local_ai.get("mcp", {}) if isinstance(local_ai, dict) else {}
@@ -1103,9 +1224,12 @@ def load_mcp(context: ConfigContext | None = None) -> tuple[list[McpServer], lis
                 continue
             server = entry.get("server")
             if isinstance(server, dict) and _effective_bool(lsec, name, entry):
-                server = _file_values(server, context.root if context else REPO_DIR, read=True)
+                server = _file_values(
+                    server, context.root if context else REPO_DIR, read=True
+                )
             enabled_local = (
-                _effective_bool(lsec, name, entry) if local_only
+                _effective_bool(lsec, name, entry)
+                if local_only
                 else (_bool_enabled({"enabled": lsec[name]}) if name in lsec else None)
             )
             seen[name] = McpServer(
@@ -1119,11 +1243,14 @@ def load_mcp(context: ConfigContext | None = None) -> tuple[list[McpServer], lis
             )
     for n in lsec:
         if n not in seen:
-            warnings.append(f"config.local.toml [local.ai.mcp]: '{n}' не объявлен — игнор")
+            warnings.append(
+                f"config.local.toml [local.ai.mcp]: '{n}' не объявлен — игнор"
+            )
     return list(seen.values()), warnings
 
 
 # --- запись (toggle enabled) --------------------------------------------------
+
 
 def _ai_aot(doc, key):
     """Найти/создать array-of-tables [[ai.<key>]] в tomlkit-документе.
@@ -1186,7 +1313,9 @@ def _set_skill_enabled(
             entry = e
             break
     root = (REPO_DIR / source).resolve()
-    available = sorted(p.name for p in root.iterdir() if is_skill(p)) if root.is_dir() else []
+    available = (
+        sorted(p.name for p in root.iterdir() if is_skill(p)) if root.is_dir() else []
+    )
 
     if scope == "local":
         spec = _effective_spec(_load_local(warnings).get("skills", {}), source, entry)
@@ -1264,13 +1393,18 @@ def set_mcp_enabled(name: str, enabled: bool) -> None:
 
 # --- запись (локальный overlay config.local.toml) -----------------------------
 
+
 def _write_local(section: str, key: str, value) -> None:
     """Записать [local.<section>] <key> = value в config.local.toml (tomlkit).
 
     value — bool (plugins/mcp) или list[str] (skills/agents). Создаёт файл и
     таблицы при необходимости. Комментарии/форматирование сохраняются.
     """
-    doc = tomlkit.parse(CONFIG_LOCAL.read_text()) if CONFIG_LOCAL.is_file() else tomlkit.document()
+    doc = (
+        tomlkit.parse(CONFIG_LOCAL.read_text())
+        if CONFIG_LOCAL.is_file()
+        else tomlkit.document()
+    )
     local = doc.get("local")
     if local is None:
         local = tomlkit.table()

@@ -20,13 +20,20 @@ class FilesSyncTests(unittest.TestCase):
         self.ctx = Ctx(dry_run=False, force=False)
 
     def test_config_modes(self) -> None:
-        entries = [{"source": "a", "target": "b"}, {"source": "c", "posthook": "true"},
-                   {"source": "a", "target": "c", "mode": "sync"},
-                   {"source": "a", "target": "c", "mode": "other"},
-                   {"source": "a", "posthook": "true", "mode": "sync"}]
-        with patch.object(config, "_load_doc", return_value={"files": {"dotfiles": entries}}):
+        entries = [
+            {"source": "a", "target": "b"},
+            {"source": "c", "posthook": "true"},
+            {"source": "a", "target": "c", "mode": "sync"},
+            {"source": "a", "target": "c", "mode": "other"},
+            {"source": "a", "posthook": "true", "mode": "sync"},
+        ]
+        with patch.object(
+            config, "_load_doc", return_value={"files": {"dotfiles": entries}}
+        ):
             parsed, warnings = config.load_dotfiles()
-        self.assertEqual([entry["mode"] for entry in parsed], ["symlink", "symlink", "sync"])
+        self.assertEqual(
+            [entry["mode"] for entry in parsed], ["symlink", "symlink", "sync"]
+        )
         self.assertEqual(len(warnings), 2)
 
     def test_file_sync(self) -> None:
@@ -80,9 +87,17 @@ class FilesSyncTests(unittest.TestCase):
 
     def test_missing_source_preserves_target_and_skips_hook(self) -> None:
         self.dst.write_text("original")
-        entry = {"source": str(self.src), "target": str(self.dst), "mode": "sync", "posthook": "hook"}
-        with (patch.object(config, "load_dotfiles", return_value=([entry], [])),
-              patch("cli.files.install_launcher"), patch("cli.files._run_posthook") as hook):
+        entry = {
+            "source": str(self.src),
+            "target": str(self.dst),
+            "mode": "sync",
+            "posthook": "hook",
+        }
+        with (
+            patch.object(config, "load_dotfiles", return_value=([entry], [])),
+            patch("cli.files.install_launcher"),
+            patch("cli.files._run_posthook") as hook,
+        ):
             install_files(self.ctx)
         hook.assert_not_called()
         self.assertEqual(self.ctx.errors, 1)

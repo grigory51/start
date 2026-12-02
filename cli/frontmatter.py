@@ -23,7 +23,9 @@ def read_frontmatter(source: Path) -> tuple[dict[str, object], str]:
         return {}, text
     try:
         header, body = _YAML.split(text)
-    except ValueError:  # Начальный разделитель без закрывающего остаётся частью Markdown.
+    except (
+        ValueError
+    ):  # Начальный разделитель без закрывающего остаётся частью Markdown.
         return {}, text
 
     # Поля каталога текстовые: например, имя «on» не должно превращаться в bool.
@@ -32,7 +34,7 @@ def read_frontmatter(source: Path) -> tuple[dict[str, object], str]:
     except ScannerError as error:
         # У старых источников встречается description с незакавыченным «: ».
         mark = error.problem_mark
-        if mark is None or header[mark.index:mark.index + 1] != ":":
+        if mark is None or header[mark.index : mark.index + 1] != ":":
             raise
         lines = header.split("\n")
         key, _, value = lines[mark.line].partition(":")

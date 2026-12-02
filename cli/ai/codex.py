@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 from pathlib import Path
 from typing import Literal
@@ -13,8 +12,8 @@ from typing import Literal
 import tomlkit
 
 from .. import adapters, config, plugins
-from ..config import REPO_DIR
 from ..adapters.common import global_instructions
+from ..config import REPO_DIR
 from ..install import Ctx, _is_ours, _readlink, link
 
 
@@ -54,7 +53,9 @@ def _managed_link_set(
 ) -> None:
     ctx.say(f"{title} -> {destination}/")
     previous = _read_json(sidecar, {"names": []})
-    previous_names = set(previous.get("names", [])) if isinstance(previous, dict) else set()
+    previous_names = (
+        set(previous.get("names", [])) if isinstance(previous, dict) else set()
+    )
     if not ctx.dry_run:
         destination.mkdir(parents=True, exist_ok=True)
 
@@ -146,9 +147,9 @@ def install_agents(
         if not plugin.enabled or not adapters.supports(plugin, "codex"):
             continue
         try:
-            source_root = (
-                plugin.platform_paths.get("claude") or plugin.platform_paths.get("codex")
-            )
+            source_root = plugin.platform_paths.get(
+                "claude"
+            ) or plugin.platform_paths.get("codex")
             agent_sources = []
             if source_root and (source_root / "agents").is_dir():
                 agent_sources = sorted((source_root / "agents").glob("*.md"))
@@ -273,7 +274,11 @@ def merge_config(
         },
     )
     try:
-        doc = tomlkit.parse(target.read_text()) if target.is_file() else tomlkit.document()
+        doc = (
+            tomlkit.parse(target.read_text())
+            if target.is_file()
+            else tomlkit.document()
+        )
     except Exception as exc:
         ctx.say(f"  ! Codex config не разобран: {exc}")
         ctx.errors += 1
@@ -455,8 +460,10 @@ def merge_config(
         if list(tui.get("status_line", [])) != status["items"]:
             tui["status_line"] = status["items"]
             config_changes.append("~tui.status_line")
-        if ("status_line_use_colors" not in tui
-                or bool(tui.get("status_line_use_colors")) != status["use_colors"]):
+        if (
+            "status_line_use_colors" not in tui
+            or bool(tui.get("status_line_use_colors")) != status["use_colors"]
+        ):
             tui["status_line_use_colors"] = status["use_colors"]
             config_changes.append("~tui.status_line_use_colors")
     elif previous.get("status_line"):
@@ -632,16 +639,16 @@ def install_plugins(ctx: Ctx, plugin_list: list[config.Plugin]) -> set[str]:
     sidecar = marketplace_root / ".start-managed.json"
     previous = _read_json(sidecar, {"plugins": {}, "names": []})
     previous_hashes = previous.get("plugins", {}) if isinstance(previous, dict) else {}
-    previous_names = set(previous.get("names", [])) if isinstance(previous, dict) else set()
+    previous_names = (
+        set(previous.get("names", [])) if isinstance(previous, dict) else set()
+    )
     disabled_names = {
         plugin.plugin
         for plugin in plugin_list
         if not plugin.enabled and adapters.supports(plugin, "codex")
     }
     catalog_names = {
-        plugin.plugin
-        for plugin in plugin_list
-        if adapters.supports(plugin, "codex")
+        plugin.plugin for plugin in plugin_list if adapters.supports(plugin, "codex")
     }
     stale_names = previous_names | disabled_names
     current = _read_json(
@@ -675,13 +682,13 @@ def install_plugins(ctx: Ctx, plugin_list: list[config.Plugin]) -> set[str]:
             failed_names.add(plugin.plugin)
             continue
         if plugin.plugin in foreign_names:
-            ctx.say(f"  ! personal marketplace уже содержит чужой plugin '{plugin.plugin}'")
+            ctx.say(
+                f"  ! personal marketplace уже содержит чужой plugin '{plugin.plugin}'"
+            )
             ctx.errors += 1
             continue
         paths[plugin.plugin] = source
-        hashes[plugin.plugin] = (
-            "dry-run" if ctx.dry_run else _tree_hash(source)
-        )
+        hashes[plugin.plugin] = "dry-run" if ctx.dry_run else _tree_hash(source)
         managed_entries.append(
             {
                 "name": plugin.plugin,
