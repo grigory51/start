@@ -451,10 +451,7 @@ def skill_aliases(
     matches: dict[str, set[str]] = defaultdict(set)
     for skill in skills:
         if skill.enabled and "kimi" in skill.platforms:
-            meta, _ = _source_metadata(skill.path / "SKILL.md")
-            name = str(meta.get("name") or skill.name)
-            matches[skill.name].add(name)
-            matches[name].add(name)
+            matches[skill.name].add(skill.name)
     for plugin in plugins:
         if not plugin.enabled or "kimi" not in plugin.platforms:
             continue

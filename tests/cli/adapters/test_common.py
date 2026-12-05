@@ -121,6 +121,34 @@ class AgentSkillWarningTests(unittest.TestCase):
                 warnings, ["агент 'agent': навык 'demo' для codex выключен"]
             )
 
+    def test_agent_skill_warnings_accept_frontmatter_skill_name(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            skill_root = root / "skills" / "taste-skill"
+            skill_root.mkdir(parents=True)
+            (skill_root / "SKILL.md").write_text(
+                "---\nname: design-taste-frontend\n---\n"
+            )
+            source = root / "agent.md"
+            source.write_text(
+                "---\nname: designer\ndescription: UI\nskills:\n"
+                "  - design-taste-frontend\n---\n\nDo it.\n"
+            )
+            cfg = root / "config.toml"
+            cfg.write_text(
+                '[[ai.skills]]\npath = "skills"\nenabled = ["taste-skill"]\n'
+            )
+            with (
+                patch.object(config, "REPO_DIR", root),
+                patch.object(config, "CONFIG", cfg),
+                patch.object(config, "CONFIG_LOCAL", root / "config.local.toml"),
+            ):
+                skills = config.load().skills
+                warnings = adapters.agent_skill_warnings(
+                    config.Agent(name="designer", path=source), "codex", skills, []
+                )
+            self.assertEqual(warnings, [])
+
     def test_agent_skill_warnings_use_codex_skill_and_plugin_flags(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)

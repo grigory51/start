@@ -200,9 +200,9 @@ class KimiAdapterTests(unittest.TestCase):
         )
         agent = self.source_file(
             "designer.md",
-            "---\nname: designer\ndescription: UI\nskills: [taste-skill, debug]\n---\nPolish",
+            "---\nname: designer\ndescription: UI\nskills: [design-taste-frontend, debug]\n---\nPolish",
         )
-        skills = [config.Skill("taste-skill", loose.parent, "skills", True)]
+        skills = [config.Skill("design-taste-frontend", loose.parent, "skills", True)]
         plugin = self.plugin("claude")
         names = kimi.skill_aliases(skills, [plugin])
         self.assertIn(

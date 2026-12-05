@@ -156,7 +156,7 @@ class ConfigTests(unittest.TestCase):
             for name in ("first", "second"):
                 skill = root / "skills" / name
                 skill.mkdir(parents=True)
-                (skill / "SKILL.md").write_text("---\nname: demo\n---\n")
+                (skill / "SKILL.md").write_text(f"---\nname: {name}\n---\n")
             cfg = root / "config.toml"
             cfg.write_text(
                 "# managed source\n[[ai.skills]]\n"
@@ -181,6 +181,57 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(
                 tomllib.loads(local.read_text())["local"]["ai"]["skills"]["skills"],
                 ["first"],
+            )
+
+    def test_skill_name_comes_from_frontmatter_with_directory_aliases(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            frontmatter = {
+                "taste-skill": "name: design-taste-frontend\n",
+                "plain": "description: Without name\n",
+                "hidden": "name: hidden-skill\n",
+                "zz-copy": "name: design-taste-frontend\n",
+                "export": "name: blender-export\n",
+            }
+            for directory, meta in frontmatter.items():
+                skill = root / "skills" / directory
+                skill.mkdir(parents=True)
+                (skill / "SKILL.md").write_text(f"---\n{meta}---\n")
+            cfg = root / "config.toml"
+            cfg.write_text(
+                '[[ai.skills]]\npath = "skills"\n'
+                'enabled = ["taste-skill", "plain"]\nexclude = ["hidden"]\n'
+            )
+            local = root / "config.local.toml"
+            local.write_text(
+                '[local.ai.skills]\n"skills" = ["taste-skill", "plain", "export"]\n'
+            )
+            with (
+                patch.object(config, "REPO_DIR", root),
+                patch.object(config, "CONFIG", cfg),
+                patch.object(config, "CONFIG_LOCAL", local),
+            ):
+                result = config.load()
+                config.set_skill_enabled("skills", "plain", False)
+
+            # Каталоги обходятся по алфавиту: "taste-skill" занимает имя раньше "zz-copy".
+            self.assertEqual(len(result.warnings), 1)
+            self.assertIn(
+                "дубль имени скила 'design-taste-frontend'", result.warnings[0]
+            )
+            skills = {skill.name: skill for skill in result.skills}
+            self.assertEqual(
+                set(skills), {"blender-export", "design-taste-frontend", "plain"}
+            )
+            self.assertEqual(skills["design-taste-frontend"].path.name, "taste-skill")
+            self.assertEqual(
+                {skill.name for skill in result.enabled_skills},
+                {"blender-export", "design-taste-frontend", "plain"},
+            )
+            # Сохранение переписывает старое имя каталога в имя скила.
+            self.assertEqual(
+                tomllib.loads(cfg.read_text())["ai"]["skills"][0]["enabled"],
+                ["design-taste-frontend"],
             )
 
     def test_codex_flags_keep_only_booleans(self) -> None:

@@ -588,6 +588,40 @@ def _effective_bool(lsec: dict, key: str, base_entry: dict) -> bool:
     return _bool_enabled(base_entry)
 
 
+def _source_skills(
+    root: Path, rel: str, warnings: list[str]
+) -> tuple[dict[str, Path], dict[str, str]]:
+    """Скилы источника по имени и алиасы имён каталогов.
+
+    Имя скила — `name` из frontmatter SKILL.md (по нему Codex/Claude/Kimi
+    регистрируют скил), без поля — имя каталога. Алиасы `каталог → name` нужны,
+    чтобы старые записи `enabled`/`exclude` по имени каталога продолжали работать.
+    """
+    paths = (
+        [root] if is_skill(root) else sorted(p for p in root.iterdir() if is_skill(p))
+    )
+    available: dict[str, Path] = {}
+    aliases: dict[str, str] = {}
+    for path in paths:
+        name = _read_description(path / "SKILL.md", "name") or path.name
+        # Имя становится каталогом установки: разделители путей недопустимы.
+        if name in (".", "..") or Path(name).name != name:
+            warnings.append(
+                f"{rel}: недопустимое имя скила '{name}' — взято '{path.name}'"
+            )
+            name = path.name
+        if name in available:
+            warnings.append(
+                f"дубль имени скила '{name}': {rel}/{path.name} — пропуск "
+                f"(уже взят из {available[name]})"
+            )
+            continue
+        available[name] = path
+        if name != path.name:
+            aliases[path.name] = name
+    return available, aliases
+
+
 def _select_names(spec: list[str], available: list[str]) -> set[str]:
     """Какие скилы источника включены: разворачивает "*" в все доступные имена."""
     if "*" in spec:
@@ -622,15 +656,11 @@ def load(context: ConfigContext | None = None) -> ConfigResult:
             )
             continue
 
-        exclude = set(entry.get("exclude", []))
         requirements = _parse_requirements(entry, rel, res.warnings)
-        available = (
-            {root.name: root}
-            if is_skill(root)
-            else {p.name: p for p in root.iterdir() if is_skill(p)}
-        )
+        available, aliases = _source_skills(root, rel, res.warnings)
+        exclude = {aliases.get(n, n) for n in entry.get("exclude", [])}
 
-        spec = _effective_spec(lsec, rel, entry)
+        spec = [aliases.get(n, n) for n in _effective_spec(lsec, rel, entry)]
         selected = _select_names(spec, list(available))
         # Имена из `enabled`, которых нет в источнике — предупреждаем.
         for n in spec:
@@ -1313,15 +1343,17 @@ def _set_skill_enabled(
             entry = e
             break
     root = (REPO_DIR / source).resolve()
-    available = (
-        sorted(p.name for p in root.iterdir() if is_skill(p)) if root.is_dir() else []
+    skills, aliases = (
+        _source_skills(root, source, warnings) if root.is_dir() else ({}, {})
     )
+    available = sorted(skills)
 
     if scope == "local":
         spec = _effective_spec(_load_local(warnings).get("skills", {}), source, entry)
     else:
         spec = _enabled_spec(entry)
-    selected = _select_names(spec, available)
+    # Старые имена каталогов переписываются в имя скила при сохранении.
+    selected = _select_names([aliases.get(n, n) for n in spec], available)
     if enabled:
         selected.add(name)
     else:

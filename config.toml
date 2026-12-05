@@ -77,7 +77,7 @@ enabled = ["static-publish"]
 
 [[ai.skills]]
 path = "contrib/blender-skills"
-enabled = ["polyhaven-scene-builder", "threejs-export"]
+enabled = ["blender-threejs-export", "polyhaven-scene-builder"]
 
 # lottie — text-to-Lottie: генерация/правка Lottie/Bodymovin JSON под локальный
 # Skia Skottie player. Сабмодуль — full app (React/Vite); скилы лежат в skills/,
@@ -136,7 +136,7 @@ enabled = []
 
 [[ai.skills]]
 path = "contrib/taste-skill/skills"
-enabled = ["taste-skill"]
+enabled = ["design-taste-frontend"]
 
 [[ai.skills]]
 path = "contrib/emil-skills/skills"
