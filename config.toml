@@ -194,7 +194,6 @@ enabled = true
 [[ai.plugins]]
 path = "contrib/text-to-cad"
 enabled = true
-exclude_skills = ["bambu-labs"]
   [[ai.plugins.requirements]]
   name = "uv (text-to-cad)"
   check = "command -v uvx"
